@@ -8,7 +8,7 @@ import { createWriteStream, createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
 import { inspectZipBuffer } from "./archive-inspector.mjs";
-import { fetchPublicHtml, extractWebsiteSignals } from "./safe-website.mjs";\nimport { runConversionPipeline } from "./pipeline.mjs";
+import { fetchPublicHtml, crawlPublicWebsite } from "./safe-website.mjs";\nimport { runConversionPipeline } from "./pipeline.mjs";
 
 const MODES = new Set(["website_url", "github", "source_upload", "api_docs", "combined"]);
 const MAX_ARCHIVE = 100 * 1024 * 1024;

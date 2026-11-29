@@ -33,3 +33,5 @@ jobs:
       - run: npm test
       - name: Check all service module syntax
         run: for file in src/*.mjs test/*.mjs; do node --check "$file"; done
+      - name: Build conversion service container
+        run: docker build --pull -t appx-native-conversion:test -f Dockerfile .

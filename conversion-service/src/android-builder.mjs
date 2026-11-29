@@ -1,0 +1,40 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile, writeFile, rm, stat } from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { randomUUID } from "node:crypto";
+
+function run(command,args,options={}){
+ return new Promise((resolve,reject)=>{
+  const child=spawn(command,args,{stdio:["ignore","pipe","pipe"],...options});
+  let output="";let error="";
+  child.stdout.on("data",chunk=>{output+=chunk.toString();if(output.length>20000)output=output.slice(-20000);});
+  child.stderr.on("data",chunk=>{error+=chunk.toString();if(error.length>20000)error=error.slice(-20000);});
+  child.on("error",reject);child.on("close",code=>code===0?resolve({output,error}):reject(new Error((error||output||"Build command failed").slice(-5000))));
+ });
+}
+export async function buildNativeArtifact({projectDir,outputDir,outputFormat="apk",jobId}){
+ const image=process.env.APPX_ANDROID_BUILDER_IMAGE||"appx-android-builder:latest";
+ await mkdir(outputDir,{recursive:true});
+ if(outputFormat==="aab"&&!process.env.APPX_ANDROID_KEYSTORE_BASE64)throw new Error("AAB delivery requires server-side Android release-signing credentials; no signing secret is configured.");
+ const temp=path.join(os.tmpdir(),"appx-signing-"+randomUUID());
+ let secretArgs=[];
+ try{
+  if(outputFormat==="aab"){
+   await mkdir(temp,{recursive:true,mode:0o700});
+   const key=Buffer.from(process.env.APPX_ANDROID_KEYSTORE_BASE64,"base64");
+   if(!key.length)throw new Error("Android signing keystore is invalid.");
+   const keyPath=path.join(temp,"release.keystore");await writeFile(keyPath,key,{mode:0o600});
+   secretArgs=["-v",keyPath+":/run/secrets/release.keystore:ro"];
+  }
+  const script=outputFormat==="apk"
+   ? "npm install --ignore-scripts --no-audit --no-fund && npx expo prebuild --platform android --no-install --non-interactive && cd android && /opt/gradle/bin/gradle --no-daemon --stacktrace assembleDebug && cp app/build/outputs/apk/debug/app-debug.apk /artifacts/app.apk"
+   : "npm install --ignore-scripts --no-audit --no-fund && npx expo prebuild --platform android --no-install --non-interactive && cd android && APPX_KEYSTORE=/run/secrets/release.keystore APPX_KEY_ALIAS=\"$APPX_KEY_ALIAS\" APPX_KEY_PASSWORD=\"$APPX_KEY_PASSWORD\" APPX_STORE_PASSWORD=\"$APPX_STORE_PASSWORD\" /opt/gradle/bin/gradle --no-daemon bundleRelease && cp app/build/outputs/bundle/release/app-release.aab /artifacts/app.aab";
+  const args=["run","--rm","--memory=5g","--cpus=3","--pids-limit=384","--tmpfs","/tmp:rw,noexec,nosuid,size=1g","-v",projectDir+":/workspace:rw","-v",outputDir+":/artifacts:rw",...secretArgs,"-e","APPX_KEY_ALIAS","-e","APPX_KEY_PASSWORD","-e","APPX_STORE_PASSWORD",image,script];
+  await run("docker",args,{timeout:undefined,env:process.env});
+  const artifact=path.join(outputDir,outputFormat==="apk"?"app.apk":"app.aab");
+  const info=await stat(artifact);
+  if(!info.isFile()||info.size<10000)throw new Error("Android build produced an invalid or empty artifact.");
+  return {path:artifact,sizeBytes:info.size,mimeType:outputFormat==="apk"?"application/vnd.android.package-archive":"application/octet-stream",fileName:outputFormat==="apk"?"app.apk":"app.aab",buildContainer:image};
+ }finally{if(temp)await rm(temp,{recursive:true,force:true});}
+}

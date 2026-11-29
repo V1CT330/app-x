@@ -15,7 +15,8 @@ function testCrc32(data) {
   }
   return (crc ^ 0xffffffff) >>> 0;
 }
-\nfunction makeZip(entries) {
+
+function makeZip(entries) {
   const localParts = [];
   const centralParts = [];
   let offset = 0;
@@ -60,7 +61,8 @@ function testCrc32(data) {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...localParts, centralBuffer, end]);
 }
-\nasync function fixture(t) {
+
+async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "appx-test-"));
   const server = createAppServer({ dataDir: dir, apiToken: "test-secret" });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -116,7 +118,11 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   const {url,dir}=await fixture(t);
   const form=new FormData();
   form.append("config",JSON.stringify({...config,mode:"source_upload"}));
-  const zip = makeZip([["package.json", "{\"name\":\"sample\"}"], ["src/App.tsx", "export default function App() {}"]]);
+  const zip = makeZip([
+    ["package.json", JSON.stringify({name:"sample",main:"index.js",dependencies:{expo:"~54.0.0","react-native":"0.81.5"}})],
+    ["app.json", JSON.stringify({expo:{name:"Sample App",slug:"sample-app"}})],
+    ["src/App.tsx", "export default function App() {}"]
+  ]);
   form.append("source",new Blob([zip],{type:"application/zip"}),"source.zip");
   const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
   assert.equal(r.status,202);
@@ -125,7 +131,10 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   assert.equal(job.sourceArchive,"stored");
   assert.equal(job.sourceBytes,zip.length);
   assert.equal(job.archiveAnalysis.valid,true);
-  assert.deepEqual(job.archiveAnalysis.candidateProjectFiles,["package.json","app.json","src/App.tsx"]);\n  assert.equal(job.archiveAnalysis.projectProfile.framework,"Expo / React Native");\n  assert.equal(job.archiveAnalysis.projectProfile.packageName,"sample");\n  assert.equal(job.archiveAnalysis.projectProfile.appName,"Sample App");
+  assert.deepEqual(job.archiveAnalysis.candidateProjectFiles,["package.json","app.json","src/App.tsx"]);
+  assert.equal(job.archiveAnalysis.projectProfile.framework,"Expo / React Native");
+  assert.equal(job.archiveAnalysis.projectProfile.packageName,"sample");
+  assert.equal(job.archiveAnalysis.projectProfile.appName,"Sample App");
   const archive=await readFile(path.join(dir,"sources",body.buildId,"source.zip"));
   assert.deepEqual(archive,zip);
 });

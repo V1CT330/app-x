@@ -146,3 +146,20 @@ export function extractWebsiteSignals(html, pageUrl) {
   });
   return {title,description,headings,links,images,forms};
 }
+
+export async function crawlPublicWebsite(startUrl,{fetcher=fetchPublicHtml,maxPages=8}={}){
+ const start=new URL(startUrl);const queue=[start.toString()];const seen=new Set();const pages=[];
+ while(queue.length&&pages.length<Math.min(Math.max(maxPages,1),12)){
+  const next=queue.shift();if(seen.has(next))continue;seen.add(next);
+  try{
+   const page=await fetcher(next);const signals=extractWebsiteSignals(page.html,page.url);
+   pages.push({url:page.url,title:signals.title,description:signals.description,headings:signals.headings,links:signals.links,images:signals.images,forms:signals.forms});
+   for(const link of signals.links){if(queue.length+pages.length>=maxPages)break;const u=new URL(link.url);if(u.origin===start.origin&&!seen.has(u.toString()))queue.push(u.toString());}
+  }catch(error){pages.push({url:next,error:String(error.message||"Page unavailable").slice(0,160)});}
+ }
+ const first=pages.find(p=>!p.error)||{};
+ const headings=[...new Set(pages.flatMap(p=>p.headings||[]))].slice(0,60);
+ const links=[...new Map(pages.flatMap(p=>p.links||[]).map(link=>[link.url,link])).values()].slice(0,100);
+ const images=[...new Set(pages.flatMap(p=>p.images||[]))].slice(0,50);
+ return {...first,headings,links,images,pages,pageCount:pages.length};
+}

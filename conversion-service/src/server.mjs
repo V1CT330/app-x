@@ -4,11 +4,11 @@ import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, stat, rm } from "node:fs/promises";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
 import { inspectZipBuffer } from "./archive-inspector.mjs";
-import { fetchPublicHtml, extractWebsiteSignals } from "./safe-website.mjs";
+import { fetchPublicHtml, extractWebsiteSignals } from "./safe-website.mjs";\nimport { runConversionPipeline } from "./pipeline.mjs";
 
 const MODES = new Set(["website_url", "github", "source_upload", "api_docs", "combined"]);
 const MAX_ARCHIVE = 100 * 1024 * 1024;
@@ -120,7 +120,7 @@ async function readMultipart(req, jobDir) {
     req.pipe(parser);
   });
 }
-export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.join(os.tmpdir(), "appx-conversion-data"), apiToken = process.env.APPX_API_TOKEN, websiteFetcher = fetchPublicHtml } = {}) {
+export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.join(os.tmpdir(), "appx-conversion-data"), apiToken = process.env.APPX_API_TOKEN, websiteFetcher = fetchPublicHtml, enablePipeline = false } = {}) {
   let writeQueue = Promise.resolve();
   async function saveJob(job) {
     await mkdir(dataDir, { recursive: true });
@@ -140,6 +140,13 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
       const jobs = JSON.parse(await readFile(path.join(dataDir, "jobs.json"), "utf8"));
       return jobs[id] || null;
     } catch { return null; }
+  }
+  async function updateJob(id, patch) {
+    const current = await getJob(id);
+    if (!current) throw new Error("Conversion job disappeared from storage.");
+    const next = { ...current, ...patch };
+    await saveJob(next);
+    return next;
   }
   return http.createServer(async (req, res) => {
     try {
@@ -181,15 +188,34 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
           id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
           packageId: config.packageId, outputFormat: config.outputFormat, status: "received",
           createdAt: new Date().toISOString(), sourceArchive: archivePath ? "stored" : null,
-          sourceBytes: archiveBytes, archiveAnalysis, websiteAnalysis, processing: "not_started"
+          sourceBytes: archiveBytes, archiveAnalysis, websiteAnalysis, config, processing: "queued", progress: 0
         };
         await saveJob(job);
         return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: "received" });
       }
+      const artifactMatch = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/artifact$/i);
+      if (artifactMatch) {
+        const job = await getJob(artifactMatch[1]);
+        if (!job || job.status !== "ready" || !job.artifactPath) return json(res, 404, { error: "A completed artifact is not available for this job." });
+        const expectedDir = path.resolve(dataDir, "artifacts", job.id) + path.sep;
+        const artifactPath = path.resolve(job.artifactPath);
+        if (!artifactPath.startsWith(expectedDir)) return json(res, 500, { error: "Stored artifact path failed validation." });
+        const info = await stat(artifactPath);
+        res.writeHead(200, {
+          "content-type": job.artifact?.mimeType || "application/octet-stream",
+          "content-length": info.size,
+          "content-disposition": 'attachment; filename="' + path.basename(job.artifact.fileName) + '"',
+          "cache-control": "private, no-store"
+        });
+        createReadStream(artifactPath).pipe(res);
+        return;
+      }
       const match = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})$/i);
       if (match) {
         const job = await getJob(match[1]);
-        return job ? json(res, 200, job) : json(res, 404, { error: "Conversion job not found." });
+        if (!job) return json(res, 404, { error: "Conversion job not found." });
+        const { config: _config, artifactPath: _artifactPath, ...publicJob } = job;
+        return json(res, 200, publicJob);
       }
       return json(res, 404, { error: "Route not found." });
     } catch (error) {
@@ -199,7 +225,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
   });
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const server = createAppServer();
+  const server = createAppServer({ enablePipeline: process.env.APPX_ENABLE_WORKER !== "false" });
   const port = Number(process.env.PORT || 8787);
   server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "\n"));
 }

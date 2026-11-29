@@ -1,0 +1,35 @@
+name: App X Native Conversion Service
+
+on:
+  push:
+    branches: [native-android-app]
+    paths:
+      - "conversion-service/**"
+      - ".github/workflows/native-conversion-service.yml"
+  pull_request:
+    paths:
+      - "conversion-service/**"
+      - ".github/workflows/native-conversion-service.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: conversion-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: conversion-service/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Check server syntax
+        run: node --check src/server.mjs

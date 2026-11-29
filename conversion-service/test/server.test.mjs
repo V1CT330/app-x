@@ -6,7 +6,16 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { createAppServer } from "../src/server.mjs";
 
 
-function makeZip(entries) {
+
+function testCrc32(data) {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+\nfunction makeZip(entries) {
   const localParts = [];
   const centralParts = [];
   let offset = 0;
@@ -18,7 +27,7 @@ function makeZip(entries) {
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(0, 6);
     local.writeUInt16LE(0, 8);
-    local.writeUInt32LE(0, 14);
+    local.writeUInt32LE(testCrc32(data), 14);
     local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(filename.length, 26);
@@ -31,7 +40,7 @@ function makeZip(entries) {
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0, 8);
     central.writeUInt16LE(0, 10);
-    central.writeUInt32LE(0, 16);
+    central.writeUInt32LE(testCrc32(data), 16);
     central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(filename.length, 28);
@@ -116,7 +125,7 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   assert.equal(job.sourceArchive,"stored");
   assert.equal(job.sourceBytes,zip.length);
   assert.equal(job.archiveAnalysis.valid,true);
-  assert.deepEqual(job.archiveAnalysis.candidateProjectFiles,["package.json","src/App.tsx"]);
+  assert.deepEqual(job.archiveAnalysis.candidateProjectFiles,["package.json","app.json","src/App.tsx"]);\n  assert.equal(job.archiveAnalysis.projectProfile.framework,"Expo / React Native");\n  assert.equal(job.archiveAnalysis.projectProfile.packageName,"sample");\n  assert.equal(job.archiveAnalysis.projectProfile.appName,"Sample App");
   const archive=await readFile(path.join(dir,"sources",body.buildId,"source.zip"));
   assert.deepEqual(archive,zip);
 });

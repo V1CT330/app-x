@@ -25,3 +25,27 @@ test("pipeline analyses inputs, generates native source and records a completed 
     assert.doesNotMatch(generated,/WebView/i);
   }finally{await rm(dataDir,{recursive:true,force:true});}
 });
+
+test("combined pipeline consumes website, GitHub source and API documentation analysis", async () => {
+  const dataDir=await mkdtemp(path.join(os.tmpdir(),"appx-combined-"));
+  const job={id:"combined-test",mode:"combined",outputFormat:"apk",config:{appName:"Combined",packageId:"mw.combined.app",themeColor:"#123456",orientation:"Portrait",fullscreen:false,website:"https://example.com",repository:"https://github.com/owner/demo",branch:"main",apiDocs:"https://example.com/openapi.json"}};
+  let current={...job,status:"queued"};
+  try{
+    await runConversionPipeline({
+      job,dataDir,websiteAnalysis:{title:"Demo",description:"Website",headings:["Home"],links:[],images:[],pageCount:1},
+      githubIngest:async()=>({repository:"owner/demo",description:"Repo",branch:"main",commit:"abc",fileCount:2,totalBytes:90,files:[
+        {path:"package.json",content:JSON.stringify({name:"demo",dependencies:{expo:"~54.0.0","react-native":"0.81.5"}})},
+        {path:"src/App.tsx",content:"<Text>Native screen</Text>"}
+      ]}),
+      apiAnalyser:async()=>({title:"Demo API",version:"1",operationCount:1,operations:[{summary:"List items",method:"GET",path:"/items",url:"https://api.example.com/items",callable:true,requiresAuth:false}]}),
+      updateJob:async(id,patch)=>{current={...current,...patch};return current;},
+      builder:async({outputDir})=>{const fs=await import("node:fs/promises");await fs.mkdir(outputDir,{recursive:true});const file=path.join(outputDir,"app.apk");await fs.writeFile(file,Buffer.alloc(12000));return {path:file,sizeBytes:12000,mimeType:"application/vnd.android.package-archive",fileName:"app.apk",buildContainer:"test-builder"};}
+    });
+    assert.equal(current.status,"ready");
+    const analysis=JSON.parse(await readFile(path.join(dataDir,"workspaces","combined-test","analysis.json"),"utf8"));
+    assert.equal(analysis.repositoryAnalysis.framework,"expo");
+    assert.equal(analysis.repositoryAnalysis.repository,"owner/demo");
+    assert.equal(analysis.apiAnalysis.title,"Demo API");
+    assert.equal(analysis.model.home.title,"Demo");
+  }finally{await rm(dataDir,{recursive:true,force:true});}
+});

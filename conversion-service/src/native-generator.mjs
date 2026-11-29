@@ -28,7 +28,7 @@ export async function generateNativeProject(model,destination){
     scripts:{start:"expo start",android:"expo run:android"},
     dependencies:{expo:"~54.0.0","expo-status-bar":"~3.0.9",react:"19.1.0","react-native":"0.81.5"}
   };
-  const appConfig={expo:{name:model.app.name,slug:slug(model.app.name),version:"1.0.0",orientation:model.app.orientation.toLowerCase(),userInterfaceStyle:"light",newArchEnabled:true,android:{package:model.app.packageId,edgeToEdgeEnabled:true},plugins:[]}};
+  const appConfig={expo:{name:model.app.name,slug:slug(model.app.name),version:"1.0.0",orientation:model.app.orientation==="Unspecified"?"default":model.app.orientation.toLowerCase(),userInterfaceStyle:"light",newArchEnabled:true,android:{package:model.app.packageId,edgeToEdgeEnabled:true},plugins:[]}};
   const screenData=JSON.stringify(model);
   const appSource=`import React,{useState} from "react";
 import {SafeAreaView,ScrollView,StatusBar,Text,TouchableOpacity,View,StyleSheet,Image} from "react-native";

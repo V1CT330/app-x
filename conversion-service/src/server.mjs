@@ -204,7 +204,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     try {
       if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "app-x-native-conversion", engine: "react-native-native" });
       const requestUrl = new URL(req.url, "http://localhost");
-      const artifactPathMatch = req.method === "GET" && requestUrl.pathname.match(/^\\/v1\\/conversions\\/([0-9a-f-]{36})\\/artifact$/i);
+      const artifactPathMatch = req.method === "GET" && requestUrl.pathname.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/artifact$/i);
       const downloadToken = artifactPathMatch ? verifyDownloadToken(requestUrl.searchParams.get("token"), process.env.APPX_DOWNLOAD_SECRET, artifactPathMatch[1]) : null;
       let principal = downloadToken ? { id: downloadToken.ownerId } : null;
       if (!principal) {
@@ -270,14 +270,14 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         createReadStream(artifactPath).pipe(res);
         return;
       }
-      const downloadLinkMatch = req.method === "GET" && requestUrl.pathname.match(/^\\/v1\\/conversions\\/([0-9a-f-]{36})\\/download-link$/i);
+      const downloadLinkMatch = req.method === "GET" && requestUrl.pathname.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/download-link$/i);
       if (downloadLinkMatch) {
         const job = await getJob(downloadLinkMatch[1]);
         if (!job || (principal.id !== "service" && job.ownerId !== principal.id)) return json(res, 404, { error: "Conversion job not found." });
         if (job.status !== "ready" || !job.artifactPath) return json(res, 409, { error: "The Android artifact is not ready yet." });
         if (!process.env.APPX_DOWNLOAD_SECRET || !process.env.APPX_PUBLIC_BASE_URL) return json(res, 503, { error: "Secure artifact links are not configured." });
         const token = makeDownloadToken(job.id, job.ownerId, process.env.APPX_DOWNLOAD_SECRET);
-        const base = process.env.APPX_PUBLIC_BASE_URL.replace(/\\/$/, "");
+        const base = process.env.APPX_PUBLIC_BASE_URL.replace(/\/$/, "");
         return json(res, 200, { url: base + "/v1/conversions/" + job.id + "/artifact?token=" + encodeURIComponent(token), expiresInSeconds: 600 });
       }
       const match = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})$/i);
@@ -299,6 +299,5 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createAppServer({ enablePipeline: process.env.APPX_ENABLE_WORKER !== "false" });
   const port = Number(process.env.PORT || 8787);
-  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "
-"));
+  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "\n"));
 }

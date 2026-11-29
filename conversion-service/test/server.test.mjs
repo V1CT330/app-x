@@ -5,7 +5,53 @@ import path from "node:path";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { createAppServer } from "../src/server.mjs";
 
-async function fixture(t) {
+
+function makeZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, value] of entries) {
+    const filename = Buffer.from(name, "utf8");
+    const data = Buffer.from(value);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt32LE(0, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(filename.length, 26);
+    local.writeUInt16LE(0, 28);
+    localParts.push(local, filename, data);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt32LE(0, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(filename.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, filename);
+    offset += local.length + filename.length + data.length;
+  }
+  const centralBuffer = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuffer.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, centralBuffer, end]);
+}
+\nasync function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "appx-test-"));
   const server = createAppServer({ dataDir: dir, apiToken: "test-secret" });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -61,7 +107,7 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   const {url,dir}=await fixture(t);
   const form=new FormData();
   form.append("config",JSON.stringify({...config,mode:"source_upload"}));
-  form.append("source",new Blob([new Uint8Array([0x50,0x4b,0x03,0x04])],{type:"application/zip"}),"source.zip");
+  const zip = makeZip([["package.json", "{\\"name\\":\\"sample\\"}"], ["src/App.tsx", "export default function App() {}"]]);\n  form.append("source",new Blob([zip],{type:"application/zip"}),"source.zip");
   const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
   assert.equal(r.status,202);
   const body=await r.json();
@@ -70,4 +116,28 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   assert.equal(job.sourceBytes,4);
   const archive=await readFile(path.join(dir,"sources",body.buildId,"source.zip"));
   assert.deepEqual([...archive],[0x50,0x4b,0x03,0x04]);
+});
+
+test("ZIP path traversal is rejected before a job is accepted", async t => {
+  const {url}=await fixture(t);
+  const form=new FormData();
+  form.append("config",JSON.stringify({...config,mode:"source_upload"}));
+  form.append("source",new Blob([makeZip([["../escape.txt","bad"]])],{type:"application/zip"}),"source.zip");
+  const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
+  assert.equal(r.status,400);
+  assert.match((await r.json()).error,/path traversal/i);
+});
+
+test("ZIP compression bombs are rejected from central-directory metadata", async t => {
+  const {url}=await fixture(t);
+  const zip=makeZip([["large.txt","x"]]);
+  // Raise the declared uncompressed size while leaving the compressed payload tiny.
+  const central=zip.indexOf(Buffer.from([0x50,0x4b,0x01,0x02]));
+  zip.writeUInt32LE(1000,central+24);
+  const form=new FormData();
+  form.append("config",JSON.stringify({...config,mode:"source_upload"}));
+  form.append("source",new Blob([zip],{type:"application/zip"}),"source.zip");
+  const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
+  assert.equal(r.status,400);
+  assert.match((await r.json()).error,/compression ratio/i);
 });

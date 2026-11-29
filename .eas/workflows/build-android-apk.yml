@@ -1,0 +1,15 @@
+name: App X Android APK
+
+on:
+  push:
+    branches:
+      - native-android-app
+
+jobs:
+  build_android_apk:
+    name: Build installable Android APK
+    type: build
+    params:
+      platform: android
+      profile: preview
+      message: App X Android APK build

@@ -56,3 +56,18 @@ test("source upload mode requires an archive", async t => {
   const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({...config,mode:"source_upload"})});
   assert.equal(r.status,400);
 });
+
+test("multipart source ZIP is stored and accepted for native intake", async t => {
+  const {url,dir}=await fixture(t);
+  const form=new FormData();
+  form.append("config",JSON.stringify({...config,mode:"source_upload"}));
+  form.append("source",new Blob([new Uint8Array([0x50,0x4b,0x03,0x04])],{type:"application/zip"}),"source.zip");
+  const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
+  assert.equal(r.status,202);
+  const body=await r.json();
+  const job=JSON.parse(await readFile(path.join(dir,"jobs.json"),"utf8"))[body.buildId];
+  assert.equal(job.sourceArchive,"stored");
+  assert.equal(job.sourceBytes,4);
+  const archive=await readFile(path.join(dir,"sources",body.buildId,"source.zip"));
+  assert.deepEqual([...archive],[0x50,0x4b,0x03,0x04]);
+});

@@ -11,19 +11,19 @@ function safeRepoUrl(value){
   if(parts.length!==2)throw new Error("GitHub URL must identify one repository.");
   return {owner:parts[0],repo:parts[1].replace(/\.git$/,"")};
 }
-export async function ingestPublicGithubRepository(repository,branch="main"){
+export async function ingestPublicGithubRepository(repository,branch="main",{fetcher=fetchPublicText}={}){
   if(typeof branch!=="string"||!branch.trim()||branch.length>200)throw new Error("Invalid Git branch.");
   const {owner,repo}=safeRepoUrl(repository);
   const api="https://api.github.com/repos/"+encodeURIComponent(owner)+"/"+encodeURIComponent(repo);
-  const meta=await fetchPublicText(api,{maxBytes:256*1024});
+  const meta=await fetcher(api,{maxBytes:256*1024});
   const info=JSON.parse(meta.body);
   if(info.private||info.disabled)throw new Error("Repository must be public and enabled.");
   const branchPath=encodeURIComponent(branch);
-  const branchResult=await fetchPublicText(api+"/branches/"+branchPath,{maxBytes:256*1024});
+  const branchResult=await fetcher(api+"/branches/"+branchPath,{maxBytes:256*1024});
   const branchInfo=JSON.parse(branchResult.body);
   const treeSha=branchInfo.commit?.commit?.tree?.sha;
   if(!treeSha)throw new Error("GitHub did not return a branch tree.");
-  const treeResult=await fetchPublicText(api+"/git/trees/"+encodeURIComponent(treeSha)+"?recursive=1",{maxBytes:4*1024*1024});
+  const treeResult=await fetcher(api+"/git/trees/"+encodeURIComponent(treeSha)+"?recursive=1",{maxBytes:4*1024*1024});
   const tree=JSON.parse(treeResult.body);
   if(tree.truncated)throw new Error("Repository is too large for safe source analysis; reduce it or upload a focused ZIP.");
   const candidates=(tree.tree||[]).filter(item=>item.type==="blob"&&["100644","100755"].includes(item.mode)&&ALLOWED.test(item.path)&&!SKIP.test(item.path)&&item.size<=MAX_FILE_BYTES)
@@ -31,7 +31,7 @@ export async function ingestPublicGithubRepository(repository,branch="main"){
   let total=0;const files=[];
   for(const item of candidates){
     if(total+item.size>MAX_TOTAL_BYTES)continue;
-    const blob=await fetchPublicText(api+"/git/blobs/"+encodeURIComponent(item.sha),{maxBytes:Math.min(MAX_FILE_BYTES*2,1024*1024)});
+    const blob=await fetcher(api+"/git/blobs/"+encodeURIComponent(item.sha),{maxBytes:Math.min(MAX_FILE_BYTES*2,1024*1024)});
     const parsed=JSON.parse(blob.body);
     if(parsed.encoding!=="base64"||typeof parsed.content!=="string")continue;
     const content=Buffer.from(parsed.content.replace(/\s/g,""),"base64");

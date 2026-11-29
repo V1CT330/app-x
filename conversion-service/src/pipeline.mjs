@@ -42,7 +42,7 @@ export async function runConversionPipeline({ job, dataDir, updateJob, websiteAn
   const source = path.join(work, "source");
   const project = path.join(work, "native-project");
   const artifactDir = path.join(dataDir, "artifacts", id);
-  const stage = async (status, progress, message, extra = {}) => updateJob(id, { status, progress, message, updatedAt: new Date().toISOString(), ...extra });
+  const stage = async (status, progress, message, extra = {}) => updateJob(id, { status, processing: status, progress, message, updatedAt: new Date().toISOString(), ...extra });
   try {
     await rm(work, { recursive: true, force: true });
     await rm(artifactDir, { recursive: true, force: true });

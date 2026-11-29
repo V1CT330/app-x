@@ -251,3 +251,13 @@ test("per-user queue quota rejects a fourth active conversion", async t => {
   const rejected=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify(config)});
   assert.equal(rejected.status,429);
 });
+
+test("simultaneous submissions cannot exceed the per-user active-job quota", async t => {
+  const {url}=await fixture(t);
+  const responses=await Promise.all(Array.from({length:5},(_,index)=>fetch(url+"/v1/conversions",{
+    method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},
+    body:JSON.stringify({...config,appName:"Concurrent "+index})
+  })));
+  assert.equal(responses.filter(response=>response.status===202).length,3);
+  assert.equal(responses.filter(response=>response.status===429).length,2);
+});

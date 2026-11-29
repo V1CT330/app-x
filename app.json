@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "App X",
+    "slug": "app-x",
+    "scheme": "appx",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "mw.wealthgrid.appx",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#090C12"
+      }
+    }
+  }
+}

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
-import { createAppServer } from "../src/server.mjs";\nimport { extractInspectedZip } from "../src/archive-inspector.mjs";
+import { createAppServer } from "../src/server.mjs";
+import { extractInspectedZip } from "../src/archive-inspector.mjs";
 
 
 

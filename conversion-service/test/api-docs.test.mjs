@@ -7,8 +7,11 @@ test("OpenAPI analysis extracts server, auth schemes and bounded operations", as
   const result=await analyseApiDocumentation("https://docs.example.com/openapi.json",{fetcher:async url=>({url,body:JSON.stringify(spec),contentType:"application/json"})});
   assert.equal(result.title,"Example API");
   assert.equal(result.operationCount,2);
-  assert.equal(result.operations[0].method,"GET");\n  assert.equal(result.operations[0].callable,true);\n  assert.equal(result.operations[0].url,"https://api.example.com/items");
-  assert.equal(result.operations[1].requestBody,true);\n  assert.equal(result.operations[1].callable,false);
+  assert.equal(result.operations[0].method,"GET");
+  assert.equal(result.operations[0].callable,true);
+  assert.equal(result.operations[0].url,"https://api.example.com/items");
+  assert.equal(result.operations[1].requestBody,true);
+  assert.equal(result.operations[1].callable,false);
   assert.deepEqual(result.securitySchemes,["bearerAuth"]);
 });
 

@@ -147,14 +147,33 @@ export function extractWebsiteSignals(html, pageUrl) {
   return {title,description,headings,links,images,forms};
 }
 
-export async function crawlPublicWebsite(startUrl,{fetcher=fetchPublicHtml,maxPages=8}={}){
- const start=new URL(startUrl);const queue=[start.toString()];const seen=new Set();const pages=[];
+function robotsRules(content) {
+ const groups=[];let agents=[];let rules=[];
+ const flush=()=>{if(agents.length)groups.push({agents:agents.map(x=>x.toLowerCase()),rules});agents=[];rules=[];};
+ for(const raw of String(content||"").split(/\r?\n/)){
+  const line=raw.split("#")[0].trim();if(!line)continue;
+  const split=line.indexOf(":");if(split<0)continue;
+  const key=line.slice(0,split).trim().toLowerCase();const value=line.slice(split+1).trim();
+  if(key==="user-agent"){if(rules.length)flush();agents.push(value);}
+  else if((key==="allow"||key==="disallow")&&agents.length&&value)rules.push({allow:key==="allow",path:value});
+ }
+ flush();
+ const matching=groups.filter(group=>group.agents.includes("*")||group.agents.includes("appxnativeconverter"));
+ return matching.flatMap(group=>group.rules);
+}
+function robotsAllows(url,rules) {
+ const target=url.pathname+url.search;
+ const matches=rules.filter(rule=>target.startsWith(rule.path)).sort((a,b)=>b.path.length-a.path.length);
+ return !matches.length||matches[0].allow;
+}
+export async function crawlPublicWebsite(startUrl,{fetcher=fetchPublicHtml,maxPages=8,robotsContent=""}={}){
+ const start=new URL(startUrl);const rules=robotsRules(robotsContent);const queue=robotsAllows(start,rules)?[start.toString()]:[];const seen=new Set();const pages=[];
  while(queue.length&&pages.length<Math.min(Math.max(maxPages,1),12)){
   const next=queue.shift();if(seen.has(next))continue;seen.add(next);
   try{
    const page=await fetcher(next);const signals=extractWebsiteSignals(page.html,page.url);
    pages.push({url:page.url,title:signals.title,description:signals.description,headings:signals.headings,links:signals.links,images:signals.images,forms:signals.forms});
-   for(const link of signals.links){if(queue.length+pages.length>=maxPages)break;const u=new URL(link.url);if(u.origin===start.origin&&!seen.has(u.toString()))queue.push(u.toString());}
+   for(const link of signals.links){if(queue.length+pages.length>=maxPages)break;const u=new URL(link.url);if(u.origin===start.origin&&!seen.has(u.toString())&&robotsAllows(u,rules))queue.push(u.toString());}
   }catch(error){pages.push({url:next,error:String(error.message||"Page unavailable").slice(0,160)});}
  }
  const first=pages.find(p=>!p.error);

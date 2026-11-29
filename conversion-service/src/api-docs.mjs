@@ -19,7 +19,7 @@ export async function analyseApiDocumentation(url,{fetcher=fetchPublicText}={}){
       if(!METHODS.has(method.toLowerCase())||!op||typeof op!=="object")continue;
       operations.push({path:route,method:method.toUpperCase(),operationId:op.operationId||null,summary:String(op.summary||op.description||"").slice(0,300),tags:Array.isArray(op.tags)?op.tags.slice(0,10):[],parameters:(op.parameters||[]).slice(0,20).map(p=>({name:p.name,in:p.in,required:Boolean(p.required),type:p.schema?.type||"unknown"})),requestBody:Boolean(op.requestBody),responses:Object.keys(op.responses||{}).slice(0,12),
         requiresAuth:Boolean((op.security||spec.security||[]).length),
-        callable:method.toLowerCase()==="get"&&!String(route).includes("{")&&!Boolean((op.security||spec.security||[]).length)&&Boolean(publicServer),
+        callable:method.toLowerCase()==="get"&&!String(route).includes("{")&&!(op.parameters||[]).some(parameter=>parameter.required)&&!Boolean((op.security||spec.security||[]).length)&&Boolean(publicServer),
         url:publicServer?publicServer.replace(/\/$/,"")+route:null});
       if(operations.length>=300)break;
     }

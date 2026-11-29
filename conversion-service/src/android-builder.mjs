@@ -34,7 +34,7 @@ export async function buildNativeArtifact({projectDir,outputDir,outputFormat="ap
    : `npm install --ignore-scripts --no-audit --no-fund && npx expo prebuild --platform android --no-install --non-interactive && echo 'apply from: rootProject.file("../release-signing.gradle")' >> android/app/build.gradle && cd android && APPX_KEYSTORE=/run/secrets/release.keystore /opt/gradle/bin/gradle --no-daemon bundleRelease && cp app/build/outputs/bundle/release/app-release.aab /artifacts/app.aab`;
   try { await run("docker",["image","inspect",image]); }
   catch { await run("docker",["build","--pull","-t",image,"-f","builder/Dockerfile","."],{cwd:serviceDir}); }
-  const args=["run","--rm","--memory=5g","--cpus=3","--pids-limit=384","--network=bridge","--tmpfs","/tmp:rw,noexec,nosuid,size=1g","-v",projectDir+":/workspace:rw","-v",outputDir+":/artifacts:rw",...secretArgs,"-e","APPX_KEY_ALIAS","-e","APPX_KEY_PASSWORD","-e","APPX_STORE_PASSWORD",image,script];
+  const args=["run","--rm","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=5g","--cpus=3","--pids-limit=384","--network=bridge","--tmpfs","/tmp:rw,noexec,nosuid,size=1g","--tmpfs","/home/node:rw,nosuid,size=2g,uid=1000,gid=1000","-v",projectDir+":/workspace:rw","-v",outputDir+":/artifacts:rw",...secretArgs,"-e","APPX_KEY_ALIAS","-e","APPX_KEY_PASSWORD","-e","APPX_STORE_PASSWORD",image,script];
   await run("docker",args,{timeout:25*60*1000,env:process.env});
   const artifact=path.join(outputDir,outputFormat==="apk"?"app.apk":"app.aab");
   const info=await stat(artifact);

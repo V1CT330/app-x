@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      EXPO_PUBLIC_BUILD_API_URL: ${{ vars.EXPO_PUBLIC_BUILD_API_URL }}
+      EXPO_PUBLIC_NATIVE_CONVERSION_API_URL: ${{ vars.EXPO_PUBLIC_NATIVE_CONVERSION_API_URL }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4

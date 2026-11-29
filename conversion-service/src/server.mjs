@@ -1,14 +1,12 @@
 import http from "node:http";
-import { isIP } from "node:net";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile, stat, rm } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
-import { rm } from "node:fs/promises";
 import { inspectZipBuffer } from "./archive-inspector.mjs";
 
 const MODES = new Set(["website_url", "github", "source_upload", "api_docs", "combined"]);
@@ -166,7 +164,10 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
           }
         }
         const problem = validateConfig(config, Boolean(archivePath));
-        if (problem) return json(res, 400, { error: problem });
+        if (problem) {
+          if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
+          return json(res, 400, { error: problem });
+        }
         const job = {
           id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
           packageId: config.packageId, outputFormat: config.outputFormat, status: "received",

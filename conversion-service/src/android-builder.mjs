@@ -19,7 +19,7 @@ export async function buildNativeArtifact({projectDir,outputDir,outputFormat="ap
  const image=process.env.APPX_ANDROID_BUILDER_IMAGE||"appx-android-builder:latest";
  await mkdir(outputDir,{recursive:true});
  if(outputFormat==="aab"&&(!process.env.APPX_ANDROID_KEYSTORE_BASE64||!process.env.APPX_ANDROID_KEY_ALIAS||!process.env.APPX_ANDROID_KEY_PASSWORD||!process.env.APPX_ANDROID_STORE_PASSWORD))throw new Error("AAB delivery requires server-side Android release-signing credentials; no signing secrets are configured.");
- const temp=path.join(os.tmpdir(),"appx-signing-"+randomUUID());
+ const temp=path.join(path.dirname(path.dirname(outputDir)),"signing-temp",randomUUID());
  let secretArgs=[];
  try{
   if(outputFormat==="aab"){

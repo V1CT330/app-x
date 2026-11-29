@@ -188,6 +188,8 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     return next;
   }
   const pending = [];
+  const userReservations = new Map();
+  let totalReservations = 0;
   let workerRunning = false;
   async function pumpQueue() {
     if (!enablePipeline || workerRunning || pending.length === 0) return;
@@ -197,6 +199,12 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     finally { workerRunning = false; void pumpQueue(); }
   }
   function enqueueJob(job) { if (!pending.some(item => item.id === job.id)) { pending.push(job); void pumpQueue(); } }
+  function releaseReservation(ownerId) {
+    if (!ownerId) return;
+    const count = userReservations.get(ownerId) || 0;
+    if (count <= 1) userReservations.delete(ownerId); else userReservations.set(ownerId, count - 1);
+    totalReservations = Math.max(0, totalReservations - 1);
+  }
   async function resumePendingJobs() {
     if (!enablePipeline) return;
     try {
@@ -205,6 +213,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     } catch {}
   }
   const server = http.createServer(async (req, res) => {
+    let reservedOwner = null;
     try {
       if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "app-x-native-conversion", engine: "react-native-native" });
       const requestUrl = new URL(req.url, "http://localhost");
@@ -250,10 +259,14 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         }
         const existingJobs = Object.values(await getJobs());
         const activeForUser = existingJobs.filter(item => item.ownerId === principal.id && !["ready", "failed", "cancelled"].includes(item.status));
-        if (activeForUser.length >= 3 || pending.length >= 20) {
+        const reservedForUser = userReservations.get(principal.id) || 0;
+        if (activeForUser.length + reservedForUser >= 3 || pending.length + (workerRunning ? 1 : 0) + totalReservations >= 20) {
           if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
           return json(res, 429, { error: "Conversion queue limit reached. Wait for an existing job to finish." });
         }
+        userReservations.set(principal.id, reservedForUser + 1);
+        totalReservations += 1;
+        reservedOwner = principal.id;
         if (["website_url","api_docs","combined"].includes(config.mode)) {
           try {
             let robotsContent = "";
@@ -277,6 +290,8 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
           sourceBytes: archiveBytes, archiveAnalysis, websiteAnalysis, config, processing: "queued", progress: 0
         };
         await saveJob(job);
+        releaseReservation(reservedOwner);
+        reservedOwner = null;
         if (enablePipeline) enqueueJob(job);
         return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: enablePipeline ? "queued" : "received" });
       }
@@ -316,6 +331,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
       }
       return json(res, 404, { error: "Route not found." });
     } catch (error) {
+      releaseReservation(reservedOwner);
       if (!res.headersSent) json(res, error.statusCode || 500, { error: error.statusCode ? error.message : "Internal service error." });
       else res.destroy();
     }

@@ -22,7 +22,7 @@ Mount a persistent writable volume at `/data` and set `APPX_DATA_DIR=/data`. The
 
 ## Current scope
 
-This service validates and durably receives conversion requests and stores uploaded ZIP archives. Uploaded ZIPs are inspected without extraction: path traversal, absolute paths, symlinks, encryption, unsupported compression, ZIP64, excessive entry counts, oversized expanded content and suspicious compression ratios are rejected. A bounded file manifest and likely project-entrypoint list are stored with the job. It does not yet execute website crawling, Git operations, AI reconstruction, React Native code generation or Android builds. Jobs remain in `received` state until a separately isolated worker is implemented.
+This service validates and durably receives conversion requests and stores uploaded ZIP archives. Uploaded ZIPs are inspected without extraction: path traversal, absolute paths, symlinks, encryption, unsupported compression, ZIP64, excessive entry counts, oversized expanded content and suspicious compression ratios are rejected. A bounded file manifest and likely project-entrypoint list are stored with the job. Small `package.json` and `app.json` files are checksum-verified and parsed without executing project code; the service records likely framework (Expo/React Native/web/unknown), package name, app name, entrypoint and relevant dependencies. It does not yet execute website crawling, Git operations, AI reconstruction, React Native code generation or Android builds. Jobs remain in `received` state until a separately isolated worker is implemented.
 
 ## Security
 

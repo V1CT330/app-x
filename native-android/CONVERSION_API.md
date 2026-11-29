@@ -1,12 +1,12 @@
 # App X Native Conversion API Contract
 
-Status: **contract only — endpoint implementation and deployment are still outstanding.**
+Status: **intake API implemented; conversion worker and deployment are still outstanding.**
 
 ## Endpoint
 
 `POST {EXPO_PUBLIC_NATIVE_CONVERSION_API_URL}`
 
-The URL must point to a dedicated native conversion service. It must not point to the legacy WebView endpoint.
+The URL must point to the dedicated Node.js service in `conversion-service/`. It must not point to the legacy WebView endpoint. The service requires an `Authorization: Bearer <APPX_API_TOKEN>` header. Do not embed a shared service token in a public mobile build; user authentication and short-lived server-issued access tokens must be integrated before public release.
 
 ### JSON request
 
@@ -43,14 +43,14 @@ The client currently enforces a 100 MB limit. The server must independently enfo
 
 ## Accepted response
 
-Return HTTP 202 only after durable job creation:
+Return HTTP 202 only after durable job creation. The current intake service writes job metadata to a persistent local data directory and returns status `received`; this is a single-instance intake queue, not yet a worker-backed conversion queue:
 
 ```json
 {
   "accepted": true,
   "engine": "react-native-native",
   "buildId": "native-job-id",
-  "status": "queued"
+  "status": "received"
 }
 ```
 

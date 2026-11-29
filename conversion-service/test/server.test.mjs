@@ -1,4 +1,4 @@
-import test from "node:test";
+import test from "node:test";\nimport http from "node:http";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
@@ -208,4 +208,45 @@ test("ready artifacts are delivered through expiring owner-bound download links"
   assert.deepEqual(Buffer.from(await download.arrayBuffer()),bytes);
   const invalid=await fetch(url+"/v1/conversions/"+created.buildId+"/artifact?token=invalid");
   assert.equal(invalid.status,401);
+});
+
+test("Supabase access tokens are verified and jobs are owner-scoped", async t => {
+  const dir=await mkdtemp(path.join(os.tmpdir(),"appx-supabase-test-"));
+  const oldUrl=process.env.SUPABASE_URL,oldAnon=process.env.SUPABASE_ANON_KEY;
+  const authServer=http.createServer((req,res)=>{
+    if(req.url!=="/auth/v1/user"||req.headers.apikey!=="public-anon"){res.writeHead(401);res.end("{}");return;}
+    const token=req.headers.authorization;
+    const id=token==="Bearer user-one-token"?"user-one":token==="Bearer user-two-token"?"user-two":null;
+    res.writeHead(id?200:401,{"content-type":"application/json"});
+    res.end(JSON.stringify(id?{id,email:id+"@example.test"}:{}));
+  });
+  await new Promise(resolve=>authServer.listen(0,"127.0.0.1",resolve));
+  process.env.SUPABASE_URL="http://127.0.0.1:"+authServer.address().port;
+  process.env.SUPABASE_ANON_KEY="public-anon";
+  const app=createAppServer({dataDir:dir,apiToken:null,websiteFetcher:async url=>({url,contentType:"text/html",html:"<title>Demo</title>"}),robotsFetcher:async url=>({url,body:""})});
+  await new Promise(resolve=>app.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+app.address().port;
+  t.after(async()=>{
+    await new Promise(resolve=>app.close(resolve));await new Promise(resolve=>authServer.close(resolve));
+    await rm(dir,{recursive:true,force:true});
+    if(oldUrl===undefined)delete process.env.SUPABASE_URL;else process.env.SUPABASE_URL=oldUrl;
+    if(oldAnon===undefined)delete process.env.SUPABASE_ANON_KEY;else process.env.SUPABASE_ANON_KEY=oldAnon;
+  });
+  const created=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer user-one-token","content-type":"application/json"},body:JSON.stringify(config)});
+  assert.equal(created.status,202);
+  const job=await created.json();
+  const owner=await fetch(url+"/v1/conversions/"+job.buildId,{headers:{authorization:"Bearer user-one-token"}});
+  assert.equal(owner.status,200);
+  const other=await fetch(url+"/v1/conversions/"+job.buildId,{headers:{authorization:"Bearer user-two-token"}});
+  assert.equal(other.status,404);
+});
+
+test("per-user queue quota rejects a fourth active conversion", async t => {
+  const {url}=await fixture(t);
+  for(let i=0;i<3;i++){
+    const response=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify({...config,appName:"App "+i})});
+    assert.equal(response.status,202);
+  }
+  const rejected=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify(config)});
+  assert.equal(rejected.status,429);
 });

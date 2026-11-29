@@ -170,11 +170,13 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     });
     return writeQueue;
   }
+  async function getJobs() {
+    try { return JSON.parse(await readFile(path.join(dataDir, "jobs.json"), "utf8")); }
+    catch { return {}; }
+  }
   async function getJob(id) {
-    try {
-      const jobs = JSON.parse(await readFile(path.join(dataDir, "jobs.json"), "utf8"));
-      return jobs[id] || null;
-    } catch { return null; }
+    const jobs = await getJobs();
+    return jobs[id] || null;
   }
   async function updateJob(id, patch) {
     const current = await getJob(id);
@@ -222,8 +224,13 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         let config, archivePath = null, archiveBytes = 0, archiveAnalysis = null, websiteAnalysis = null;
         const type = String(req.headers["content-type"] || "");
         if (type.startsWith("multipart/form-data")) {
-          const parsed = await readMultipart(req, path.join(dataDir, "sources", id));
-          config = parsed.config; archivePath = parsed.archivePath; archiveBytes = parsed.archiveBytes;
+          try {
+            const parsed = await readMultipart(req, path.join(dataDir, "sources", id));
+            config = parsed.config; archivePath = parsed.archivePath; archiveBytes = parsed.archiveBytes;
+          } catch (error) {
+            await rm(path.join(dataDir, "sources", id), { recursive: true, force: true });
+            throw error;
+          }
         } else if (type.startsWith("application/json")) {
           config = await readJson(req);
         } else return json(res, 415, { error: "Use application/json or multipart/form-data." });
@@ -238,6 +245,12 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         if (problem) {
           if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
           return json(res, 400, { error: problem });
+        }
+        const existingJobs = Object.values(await getJobs());
+        const activeForUser = existingJobs.filter(item => item.ownerId === principal.id && !["ready", "failed", "cancelled"].includes(item.status));
+        if (activeForUser.length >= 3 || pending.length >= 20) {
+          if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
+          return json(res, 429, { error: "Conversion queue limit reached. Wait for an existing job to finish." });
         }
         if (["website_url","api_docs","combined"].includes(config.mode)) {
           websiteAnalysis = await crawlPublicWebsite(config.website, { fetcher: websiteFetcher, maxPages: 8 });

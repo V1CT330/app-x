@@ -49,7 +49,7 @@ export default function App(){
  const [apiOutput,setApiOutput]=useState("");
  async function callApi(op){setApiOutput("Loading "+op.path+"…");try{const response=await fetch(op.url,{headers:{accept:"application/json"}});const body=await response.text();setApiOutput("HTTP "+response.status+"\\n"+body.slice(0,3000));}catch(error){setApiOutput("Request failed: "+String(error));}}
  const color=DATA.app.themeColor;
- const page=DATA.pages.find(x=>x.id===active);
+ const page=active==="home"?null:DATA.pages.find(x=>x.id===active);
  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" hidden={DATA.app.fullscreen}/>
  <View style={styles.header}><Text style={styles.brand}>{DATA.app.name}</Text><Text style={styles.sub}>{DATA.home.title}</Text></View>
  <ScrollView contentContainerStyle={styles.content}>

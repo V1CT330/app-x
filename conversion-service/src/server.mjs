@@ -8,6 +8,8 @@ import { mkdir, readFile, rename, writeFile, stat } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
+import { rm } from "node:fs/promises";
+import { inspectZipBuffer } from "./archive-inspector.mjs";
 
 const MODES = new Set(["website_url", "github", "source_upload", "api_docs", "combined"]);
 const MAX_ARCHIVE = 100 * 1024 * 1024;
@@ -148,7 +150,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
       if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), apiToken)) return json(res, 401, { error: "Authentication required." });
       if (req.method === "POST" && req.url === "/v1/conversions") {
         const id = randomUUID();
-        let config, archivePath = null, archiveBytes = 0;
+        let config, archivePath = null, archiveBytes = 0, archiveAnalysis = null;
         const type = String(req.headers["content-type"] || "");
         if (type.startsWith("multipart/form-data")) {
           const parsed = await readMultipart(req, path.join(dataDir, "sources", id));
@@ -156,13 +158,20 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         } else if (type.startsWith("application/json")) {
           config = await readJson(req);
         } else return json(res, 415, { error: "Use application/json or multipart/form-data." });
+        if (archivePath) {
+          try { archiveAnalysis = inspectZipBuffer(await readFile(archivePath)); }
+          catch (error) {
+            await rm(path.dirname(archivePath), { recursive: true, force: true });
+            throw error;
+          }
+        }
         const problem = validateConfig(config, Boolean(archivePath));
         if (problem) return json(res, 400, { error: problem });
         const job = {
           id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
           packageId: config.packageId, outputFormat: config.outputFormat, status: "received",
           createdAt: new Date().toISOString(), sourceArchive: archivePath ? "stored" : null,
-          sourceBytes: archiveBytes, processing: "not_started"
+          sourceBytes: archiveBytes, archiveAnalysis, processing: "not_started"
         };
         await saveJob(job);
         return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: "received" });

@@ -253,7 +253,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         if (enablePipeline) enqueueJob(job);
         return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: enablePipeline ? "queued" : "received" });
       }
-      const artifactMatch = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/artifact$/i);
+      const artifactMatch = artifactPathMatch;
       if (artifactMatch) {
         const job = await getJob(artifactMatch[1]);
         if (!job || (principal.id !== "service" && job.ownerId !== principal.id) || job.status !== "ready" || !job.artifactPath) return json(res, 404, { error: "A completed artifact is not available for this job." });

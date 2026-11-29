@@ -157,7 +157,7 @@ export async function crawlPublicWebsite(startUrl,{fetcher=fetchPublicHtml,maxPa
    for(const link of signals.links){if(queue.length+pages.length>=maxPages)break;const u=new URL(link.url);if(u.origin===start.origin&&!seen.has(u.toString()))queue.push(u.toString());}
   }catch(error){pages.push({url:next,error:String(error.message||"Page unavailable").slice(0,160)});}
  }
- const first=pages.find(p=>!p.error)||{};
+ const first=pages.find(p=>!p.error);\n if(!first)throw new Error("No accessible page was returned by the website.");
  const headings=[...new Set(pages.flatMap(p=>p.headings||[]))].slice(0,60);
  const links=[...new Map(pages.flatMap(p=>p.links||[]).map(link=>[link.url,link])).values()].slice(0,100);
  const images=[...new Set(pages.flatMap(p=>p.images||[]))].slice(0,50);

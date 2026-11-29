@@ -107,15 +107,18 @@ test("multipart source ZIP is stored and accepted for native intake", async t =>
   const {url,dir}=await fixture(t);
   const form=new FormData();
   form.append("config",JSON.stringify({...config,mode:"source_upload"}));
-  const zip = makeZip([["package.json", "{\\"name\\":\\"sample\\"}"], ["src/App.tsx", "export default function App() {}"]]);\n  form.append("source",new Blob([zip],{type:"application/zip"}),"source.zip");
+  const zip = makeZip([["package.json", "{\"name\":\"sample\"}"], ["src/App.tsx", "export default function App() {}"]]);
+  form.append("source",new Blob([zip],{type:"application/zip"}),"source.zip");
   const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
   assert.equal(r.status,202);
   const body=await r.json();
   const job=JSON.parse(await readFile(path.join(dir,"jobs.json"),"utf8"))[body.buildId];
   assert.equal(job.sourceArchive,"stored");
-  assert.equal(job.sourceBytes,4);
+  assert.equal(job.sourceBytes,zip.length);
+  assert.equal(job.archiveAnalysis.valid,true);
+  assert.deepEqual(job.archiveAnalysis.candidateProjectFiles,["package.json","src/App.tsx"]);
   const archive=await readFile(path.join(dir,"sources",body.buildId,"source.zip"));
-  assert.deepEqual([...archive],[0x50,0x4b,0x03,0x04]);
+  assert.deepEqual(archive,zip);
 });
 
 test("ZIP path traversal is rejected before a job is accepted", async t => {

@@ -31,5 +31,5 @@ jobs:
           cache-dependency-path: conversion-service/package-lock.json
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
-      - name: Check server syntax
-        run: node --check src/server.mjs
+      - name: Check all service module syntax
+        run: for file in src/*.mjs test/*.mjs; do node --check "$file"; done

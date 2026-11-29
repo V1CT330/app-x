@@ -34,7 +34,9 @@ export async function generateNativeProject(model,destination){
 import {SafeAreaView,ScrollView,StatusBar,Text,TouchableOpacity,View,StyleSheet,Image} from "react-native";
 const DATA=${screenData};
 export default function App(){
- const [active,setActive]=useState("home");\n const [apiOutput,setApiOutput]=useState("");\n async function callApi(op){setApiOutput("Loading "+op.path+"…");try{const response=await fetch(op.url,{headers:{accept:"application/json"}});const body=await response.text();setApiOutput("HTTP "+response.status+"\\n"+body.slice(0,3000));}catch(error){setApiOutput("Request failed: "+String(error));}}
+ const [active,setActive]=useState("home");
+ const [apiOutput,setApiOutput]=useState("");
+ async function callApi(op){setApiOutput("Loading "+op.path+"…");try{const response=await fetch(op.url,{headers:{accept:"application/json"}});const body=await response.text();setApiOutput("HTTP "+response.status+"\\n"+body.slice(0,3000));}catch(error){setApiOutput("Request failed: "+String(error));}}
  const color=DATA.app.themeColor;
  const page=DATA.navigation.find(x=>x.id===active);
  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" hidden={DATA.app.fullscreen}/>

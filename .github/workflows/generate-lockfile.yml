@@ -5,7 +5,8 @@ on:
     branches:
       - native-android-app
     paths:
-      - package.json\n      - conversion-service/package.json
+      - package.json
+      - conversion-service/package.json
       - .github/workflows/generate-lockfile.yml
   workflow_dispatch:
 
@@ -27,17 +28,19 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Generate package lock
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Generate package locks
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix conversion-service
 
-      - name: Commit lockfile
+      - name: Commit lockfiles
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix conversion-service\n          git add package-lock.json conversion-service/package-lock.json
+          git add package-lock.json conversion-service/package-lock.json
           if git diff --cached --quiet; then
-            echo "Lockfile is already current."
+            echo "Lockfiles are already current."
           else
-            git commit -m "build: add npm lockfile"
+            git commit -m "build: update npm lockfiles"
             git push origin HEAD:native-android-app
           fi

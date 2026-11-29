@@ -1,4 +1,4 @@
-import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { extractInspectedZip } from "./archive-inspector.mjs";
 import { ingestPublicGithubRepository, summarizeSourceFiles } from "./github-ingest.mjs";
@@ -44,6 +44,8 @@ export async function runConversionPipeline({ job, dataDir, updateJob, websiteAn
   const artifactDir = path.join(dataDir, "artifacts", id);
   const stage = async (status, progress, message, extra = {}) => updateJob(id, { status, progress, message, updatedAt: new Date().toISOString(), ...extra });
   try {
+    await rm(work, { recursive: true, force: true });
+    await rm(artifactDir, { recursive: true, force: true });
     await mkdir(work, { recursive: true });
     await stage("analysing", 10, "Inspecting source inputs.");
     let sourceFiles = [];

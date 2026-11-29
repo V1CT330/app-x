@@ -1,4 +1,5 @@
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 
 const LIMITS = Object.freeze({
   entries: 10_000,
@@ -18,6 +19,32 @@ function u16(buffer, offset) {
 function u32(buffer, offset) {
   if (offset < 0 || offset + 4 > buffer.length) fail("ZIP archive is truncated.");
   return buffer.readUInt32LE(offset);
+}
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function readEntry(buffer, entry) {
+  if (entry.uncompressed > 2 * 1024 * 1024) return null;
+  const compressed = buffer.subarray(entry.dataStart, entry.dataEnd);
+  let content;
+  try {
+    content = entry.method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, { maxOutputLength: 2 * 1024 * 1024 });
+  } catch {
+    fail("A project metadata file could not be safely decompressed.");
+  }
+  if (content.length !== entry.uncompressed || crc32(content) !== entry.crc) fail("A ZIP entry failed its size or checksum validation.");
+  return content;
 }
 function safeName(raw) {
   if (!raw || raw.includes("\\") || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) {
@@ -73,7 +100,7 @@ export function inspectZipBuffer(buffer) {
     const nameLength = u16(buffer, cursor + 28);
     const extraLength = u16(buffer, cursor + 30);
     const entryCommentLength = u16(buffer, cursor + 32);
-    const externalAttributes = u32(buffer, cursor + 38);
+    const crc = u32(buffer, cursor + 16);\n    const externalAttributes = u32(buffer, cursor + 38);
     const localOffset = u32(buffer, cursor + 42);
     const end = cursor + 46 + nameLength + extraLength + entryCommentLength;
     if (end > centralOffset + centralSize) fail("ZIP central directory entry is truncated.");

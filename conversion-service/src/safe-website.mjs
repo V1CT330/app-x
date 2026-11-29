@@ -4,6 +4,7 @@ import https from "node:https";
 
 const blocked = new BlockList();
 const globalV6 = new BlockList();
+const blockedV4 = [\n  ["0.0.0.0",8],["10.0.0.0",8],["100.64.0.0",10],["127.0.0.0",8],["169.254.0.0",16],\n  ["172.16.0.0",12],["192.0.0.0",24],["192.0.2.0",24],["192.88.99.0",24],["192.168.0.0",16],\n  ["198.18.0.0",15],["198.51.100.0",24],["203.0.113.0",24],["224.0.0.0",4],["240.0.0.0",4]\n].map(([base,prefix]) => {\n  const value = base.split(".").reduce((n,part) => n * 256 + Number(part),0) >>> 0;\n  const mask = (0xffffffff << (32-prefix)) >>> 0;\n  return {value,mask};\n});
 globalV6.addSubnet("2000::",3,"ipv6");
 for (const [subnet, prefix, type] of [
   ["0.0.0.0",8,"ipv4"],["10.0.0.0",8,"ipv4"],["100.64.0.0",10,"ipv4"],["127.0.0.0",8,"ipv4"],
@@ -17,7 +18,7 @@ for (const [subnet, prefix, type] of [
 export function isPublicAddress(address) {
   const family = isIP(address);
   if (!family) return false;
-  if (family === 4) return !blocked.check(address,"ipv4");
+  if (family === 4) {\n    const value = address.split(".").reduce((n,part) => n * 256 + Number(part),0) >>> 0;\n    return !blockedV4.some(range => (value & range.mask) >>> 0 === (range.value & range.mask) >>> 0);\n  }
   // Only globally routable IPv6 unicast is accepted.
   return globalV6.check(address,"ipv6") && !blocked.check(address,"ipv6");
 }

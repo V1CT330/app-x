@@ -9,7 +9,7 @@ import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
 import { inspectZipBuffer } from "./archive-inspector.mjs";
 import { fetchPublicHtml, crawlPublicWebsite } from "./safe-website.mjs";
-import { runConversionPipeline } from "./pipeline.mjs";
+import { runConversionPipeline } from "./pipeline.mjs";\nimport { fetchPublicText } from "./safe-fetch.mjs";
 
 const MODES = new Set(["website_url", "github", "source_upload", "api_docs", "combined"]);
 const MAX_ARCHIVE = 100 * 1024 * 1024;
@@ -156,7 +156,7 @@ async function readMultipart(req, jobDir) {
     req.pipe(parser);
   });
 }
-export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.join(os.tmpdir(), "appx-conversion-data"), apiToken = process.env.APPX_API_TOKEN, websiteFetcher = fetchPublicHtml, enablePipeline = false } = {}) {
+export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.join(os.tmpdir(), "appx-conversion-data"), apiToken = process.env.APPX_API_TOKEN, websiteFetcher = fetchPublicHtml, robotsFetcher = fetchPublicText, enablePipeline = false } = {}) {
   let writeQueue = Promise.resolve();
   async function saveJob(job) {
     await mkdir(dataDir, { recursive: true });
@@ -255,8 +255,15 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         }
         if (["website_url","api_docs","combined"].includes(config.mode)) {
           try {
-            websiteAnalysis = await crawlPublicWebsite(config.website, { fetcher: websiteFetcher, maxPages: 8 });
-            if (!websiteAnalysis.pageCount) throw Object.assign(new Error("The website did not return any accessible pages."), { statusCode: 422 });
+            let robotsContent = "";
+            try {
+              const robots = await robotsFetcher(new URL("/robots.txt", config.website).toString(), { maxBytes: 256 * 1024 });
+              robotsContent = robots.body || "";
+            } catch (robotsError) {
+              if (!/HTTP 404|HTTP 410/i.test(String(robotsError.message))) throw Object.assign(new Error("Could not safely read robots.txt; website crawling was stopped."), { statusCode: 403 });
+            }
+            websiteAnalysis = await crawlPublicWebsite(config.website, { fetcher: websiteFetcher, maxPages: 8, robotsContent });
+            if (!websiteAnalysis.pageCount) throw Object.assign(new Error("The website has no crawlable public pages under its robots.txt rules."), { statusCode: 422 });
           } catch (error) {
             if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
             throw error;

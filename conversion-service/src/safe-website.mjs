@@ -3,6 +3,8 @@ import { BlockList, isIP } from "node:net";
 import https from "node:https";
 
 const blocked = new BlockList();
+const globalV6 = new BlockList();
+globalV6.addSubnet("2000::",3,"ipv6");
 for (const [subnet, prefix, type] of [
   ["0.0.0.0",8,"ipv4"],["10.0.0.0",8,"ipv4"],["100.64.0.0",10,"ipv4"],["127.0.0.0",8,"ipv4"],
   ["169.254.0.0",16,"ipv4"],["172.16.0.0",12,"ipv4"],["192.0.0.0",24,"ipv4"],["192.0.2.0",24,"ipv4"],
@@ -17,7 +19,7 @@ export function isPublicAddress(address) {
   if (!family) return false;
   if (family === 4) return !blocked.check(address,"ipv4");
   // Only globally routable IPv6 unicast is accepted.
-  return address.toLowerCase().startsWith("2") && !blocked.check(address,"ipv6");
+  return globalV6.check(address,"ipv6") && !blocked.check(address,"ipv6");
 }
 
 export async function resolvePublicHost(hostname, resolver = lookup) {

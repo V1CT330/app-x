@@ -1,0 +1,19 @@
+name: App X Android Builder Image
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-android-app]
+    paths:
+      - "conversion-service/builder/Dockerfile"
+      - ".github/workflows/appx-android-builder-image.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build isolated Android builder image
+        run: docker build --pull --progress=plain -t appx-android-builder:ci -f builder/Dockerfile .
+        working-directory: conversion-service

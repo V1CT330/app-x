@@ -22,7 +22,7 @@ Mount a persistent writable volume at `/data` and set `APPX_DATA_DIR=/data`. The
 
 ## Current scope
 
-This service validates and durably receives conversion requests and stores uploaded ZIP archives. It does not yet execute website crawling, Git operations, AI reconstruction, React Native code generation or Android builds. Jobs remain in `received` state until a separately isolated worker is implemented.
+This service validates and durably receives conversion requests and stores uploaded ZIP archives. Uploaded ZIPs are inspected without extraction: path traversal, absolute paths, symlinks, encryption, unsupported compression, ZIP64, excessive entry counts, oversized expanded content and suspicious compression ratios are rejected. A bounded file manifest and likely project-entrypoint list are stored with the job. It does not yet execute website crawling, Git operations, AI reconstruction, React Native code generation or Android builds. Jobs remain in `received` state until a separately isolated worker is implemented.
 
 ## Security
 
@@ -30,5 +30,5 @@ This service validates and durably receives conversion requests and stores uploa
 - Do not embed this shared token in the mobile APK. Integrate user authentication and short-lived server-issued tokens before public release.
 - Keep the data volume private and encrypted at rest.
 - Run behind HTTPS and a reverse proxy with request-size/time limits.
-- The service does not currently fetch submitted URLs or execute uploaded source code.
+- ZIP inspection reads archive metadata only; it does not extract or execute uploaded source code.\n- Website and GitHub inputs are still only validated and queued; no source fetcher or crawler is active.\n- URL validation is not a substitute for DNS/IP-pinned egress controls. A future fetch worker must revalidate every redirect and resolved address before connecting.
 - Do not connect this service to the legacy WebView workflow.

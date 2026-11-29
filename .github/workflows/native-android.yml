@@ -25,6 +25,8 @@ jobs:
     timeout-minutes: 45
     env:
       EXPO_PUBLIC_NATIVE_CONVERSION_API_URL: ${{ vars.EXPO_PUBLIC_NATIVE_CONVERSION_API_URL }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -32,7 +34,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Set up Java
         uses: actions/setup-java@v4

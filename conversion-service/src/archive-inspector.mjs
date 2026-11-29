@@ -1,4 +1,5 @@
 import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
 import { inflateRawSync } from "node:zlib";
 
 const LIMITS = Object.freeze({
@@ -190,4 +191,38 @@ export function inspectZipBuffer(buffer) {
     },
     limits: { maxEntries: LIMITS.entries, maxEntryBytes: LIMITS.entryBytes, maxTotalBytes: LIMITS.totalBytes, maxCompressionRatio: LIMITS.compressionRatio }
   };
+}
+
+export async function extractInspectedZip(buffer,destination){
+  const profile=inspectZipBuffer(buffer);
+  await mkdir(destination,{recursive:true});
+  const min=Math.max(0,buffer.length-65_557);let eocd=-1;
+  for(let i=buffer.length-22;i>=min;i--)if(buffer.readUInt32LE(i)===0x06054b50){eocd=i;break;}
+  const total=u16(buffer,eocd+10);let cursor=u32(buffer,eocd+16);let totalWritten=0;const extracted=[];
+  for(let i=0;i<total;i++){
+    const flags=u16(buffer,cursor+8),method=u16(buffer,cursor+10),crc=u32(buffer,cursor+16);
+    const compressed=u32(buffer,cursor+20),uncompressed=u32(buffer,cursor+24),nameLength=u16(buffer,cursor+28);
+    const extraLength=u16(buffer,cursor+30),commentLength=u16(buffer,cursor+32),localOffset=u32(buffer,cursor+42);
+    const raw=new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(cursor+46,cursor+46+nameLength));
+    const relative=safeName(raw);const directory=raw.endsWith("/");
+    const localNameLength=u16(buffer,localOffset+26),localExtraLength=u16(buffer,localOffset+28);
+    const start=localOffset+30+localNameLength+localExtraLength,end=start+compressed;
+    if(flags&0x0001||![0,8].includes(method)||end>buffer.length)fail("ZIP entry cannot be safely extracted.");
+    if(directory){await mkdir(path.join(destination,relative),{recursive:true});}
+    else{
+      const packed=buffer.subarray(start,end);
+      let content;
+      try{content=method===0?Buffer.from(packed):inflateRawSync(packed,{maxOutputLength:LIMITS.entryBytes});}
+      catch{fail("ZIP entry failed bounded decompression.");}
+      if(content.length!==uncompressed||crc32(content)!==crc)fail("ZIP entry failed size or checksum validation.");
+      totalWritten+=content.length;if(totalWritten>LIMITS.totalBytes)fail("ZIP expanded beyond the total extraction limit.");
+      const target=path.resolve(destination,relative);
+      if(target!==destination&&!target.startsWith(path.resolve(destination)+path.sep))fail("ZIP extraction path escaped its workspace.");
+      await mkdir(path.dirname(target),{recursive:true});
+      await writeFile(target,content,{flag:"wx",mode:0o600});
+      extracted.push({path:relative,sizeBytes:content.length});
+    }
+    cursor+=46+nameLength+extraLength+commentLength;
+  }
+  return {files:extracted,totalBytes:totalWritten,profile};
 }

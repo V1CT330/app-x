@@ -116,7 +116,7 @@ export function inspectZipBuffer(buffer) {
     cursor = end;
   }
   if (cursor !== centralOffset + centralSize) fail("ZIP central directory size does not match its entries.");
-  if (totalEntries > 0 && files.length === 0) fail("ZIP archive contains no files.");
+  if (files.length === 0) fail("ZIP archive contains no files.");
   return {
     valid: true,
     entryCount: totalEntries,

@@ -10,7 +10,7 @@ Node.js 22+ conversion API and asynchronous worker for App X. Generated output i
 4. Ingests at most 40 supported source files from a public GitHub repository, with per-file and aggregate limits. Private repositories are not supported.
 5. Inspects ZIP metadata and extracts validated files with path, symlink, checksum, file-count and decompression limits. Uploaded project scripts are never executed.
 6. Analyses JSON OpenAPI/Swagger documents and identifies public GET operations that can safely be called without authentication or path parameters.
-7. Builds a typed native screen model. An optional OpenAI-compatible screen-planning endpoint can refine titles, sections and navigation; without provider credentials, deterministic analysis is used.
+7. Builds a typed native screen model. An optional OpenAI-compatible screen-planning endpoint can refine titles, navigation and structured native sections (headings, paragraphs, cards and lists); without provider credentials, deterministic analysis is used.
 8. Generates a fixed-template React Native project, including native navigation, discovered images, content sections and safe public GET request controls.
 9. Runs the generated project in a short-lived Android builder container with CPU, memory and process limits. The builder does not mount the Docker socket or receive the service's provider credentials.
 10. Stores the resulting APK/AAB and serves owner-bound, ten-minute download links.

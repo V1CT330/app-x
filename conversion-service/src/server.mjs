@@ -2,7 +2,7 @@ import http from "node:http";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import os from "node:os";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual, createHmac } from "node:crypto";
 import { mkdir, readFile, rename, writeFile, stat, rm } from "node:fs/promises";
 import { createWriteStream, createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
@@ -52,6 +52,26 @@ function validateConfig(c, hasArchive) {
   if (c.mode === "combined" && !hasArchive && !c.repository) return "Combined mode requires a repository or source ZIP.";
   if (typeof c.branch !== "string" || c.branch.length > 200) return "Invalid branch name.";
   return null;
+}
+function downloadSignature(payload, secret) {
+  return createHmac("sha256", secret).update(payload).digest("base64url");
+}
+function makeDownloadToken(jobId, ownerId, secret) {
+  const payload = Buffer.from(JSON.stringify({ jobId, ownerId, exp: Math.floor(Date.now() / 1000) + 600 })).toString("base64url");
+  return payload + "." + downloadSignature(payload, secret);
+}
+function verifyDownloadToken(token, secret, jobId) {
+  try {
+    if (!secret || typeof token !== "string") return null;
+    const [payload, signature] = token.split(".");
+    if (!payload || !signature) return null;
+    const expected = Buffer.from(downloadSignature(payload, secret));
+    const actual = Buffer.from(signature);
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
+    const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (data.jobId !== jobId || !data.ownerId || data.exp < Math.floor(Date.now() / 1000)) return null;
+    return data;
+  } catch { return null; }
 }
 async function verifySupabaseUser(accessToken) {
   const base = process.env.SUPABASE_URL;
@@ -183,14 +203,20 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
   const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "app-x-native-conversion", engine: "react-native-native" });
-      const auth = req.headers.authorization || "";
-      if (!apiToken && (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY)) {
-        return json(res, 503, { error: "Configure Supabase user authentication or APPX_API_TOKEN before accepting requests." });
+      const requestUrl = new URL(req.url, "http://localhost");
+      const artifactPathMatch = req.method === "GET" && requestUrl.pathname.match(/^\\/v1\\/conversions\\/([0-9a-f-]{36})\\/artifact$/i);
+      const downloadToken = artifactPathMatch ? verifyDownloadToken(requestUrl.searchParams.get("token"), process.env.APPX_DOWNLOAD_SECRET, artifactPathMatch[1]) : null;
+      let principal = downloadToken ? { id: downloadToken.ownerId } : null;
+      if (!principal) {
+        const auth = req.headers.authorization || "";
+        if (!apiToken && (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY)) {
+          return json(res, 503, { error: "Configure Supabase user authentication or APPX_API_TOKEN before accepting requests." });
+        }
+        if (!auth.startsWith("Bearer ")) return json(res, 401, { error: "Authentication required." });
+        const bearer = auth.slice(7);
+        principal = apiToken && safeEqual(bearer, apiToken) ? { id: "service" } : await verifySupabaseUser(bearer);
+        if (!principal) return json(res, 401, { error: "A valid signed-in user session is required." });
       }
-      if (!auth.startsWith("Bearer ")) return json(res, 401, { error: "Authentication required." });
-      const bearer = auth.slice(7);
-      const principal = apiToken && safeEqual(bearer, apiToken) ? { id: "service" } : await verifySupabaseUser(bearer);
-      if (!principal) return json(res, 401, { error: "A valid signed-in user session is required." });
       if (req.method === "POST" && req.url === "/v1/conversions") {
         const id = randomUUID();
         let config, archivePath = null, archiveBytes = 0, archiveAnalysis = null, websiteAnalysis = null;
@@ -243,6 +269,16 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         });
         createReadStream(artifactPath).pipe(res);
         return;
+      }
+      const downloadLinkMatch = req.method === "GET" && requestUrl.pathname.match(/^\\/v1\\/conversions\\/([0-9a-f-]{36})\\/download-link$/i);
+      if (downloadLinkMatch) {
+        const job = await getJob(downloadLinkMatch[1]);
+        if (!job || (principal.id !== "service" && job.ownerId !== principal.id)) return json(res, 404, { error: "Conversion job not found." });
+        if (job.status !== "ready" || !job.artifactPath) return json(res, 409, { error: "The Android artifact is not ready yet." });
+        if (!process.env.APPX_DOWNLOAD_SECRET || !process.env.APPX_PUBLIC_BASE_URL) return json(res, 503, { error: "Secure artifact links are not configured." });
+        const token = makeDownloadToken(job.id, job.ownerId, process.env.APPX_DOWNLOAD_SECRET);
+        const base = process.env.APPX_PUBLIC_BASE_URL.replace(/\\/$/, "");
+        return json(res, 200, { url: base + "/v1/conversions/" + job.id + "/artifact?token=" + encodeURIComponent(token), expiresInSeconds: 600 });
       }
       const match = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})$/i);
       if (match) {

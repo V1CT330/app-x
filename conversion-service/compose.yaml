@@ -1,0 +1,30 @@
+services:
+  appx-native-conversion:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: appx-native-conversion:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    group_add:
+      - "${DOCKER_GID}"
+    environment:
+      PORT: "8787"
+      APPX_DATA_DIR: "${APPX_DATA_DIR}"
+      APPX_ENABLE_WORKER: "true"
+      APPX_PUBLIC_BASE_URL: "${APPX_PUBLIC_BASE_URL}"
+      APPX_DOWNLOAD_SECRET: "${APPX_DOWNLOAD_SECRET}"
+      SUPABASE_URL: "${SUPABASE_URL}"
+      SUPABASE_ANON_KEY: "${SUPABASE_ANON_KEY}"
+      APPX_API_TOKEN: "${APPX_API_TOKEN:-}"
+      APPX_AI_API_URL: "${APPX_AI_API_URL:-}"
+      APPX_AI_API_KEY: "${APPX_AI_API_KEY:-}"
+      APPX_AI_MODEL: "${APPX_AI_MODEL:-}"
+      APPX_ANDROID_KEYSTORE_BASE64: "${APPX_ANDROID_KEYSTORE_BASE64:-}"
+      APPX_ANDROID_KEY_ALIAS: "${APPX_ANDROID_KEY_ALIAS:-}"
+      APPX_ANDROID_KEY_PASSWORD: "${APPX_ANDROID_KEY_PASSWORD:-}"
+      APPX_ANDROID_STORE_PASSWORD: "${APPX_ANDROID_STORE_PASSWORD:-}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${APPX_DATA_DIR}:${APPX_DATA_DIR}"

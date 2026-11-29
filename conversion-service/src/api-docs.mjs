@@ -1,8 +1,8 @@
 import { fetchPublicText } from "./safe-fetch.mjs";
 
 const METHODS=new Set(["get","post","put","patch","delete","options","head"]);
-export async function analyseApiDocumentation(url){
-  const result=await fetchPublicText(url,{maxBytes:4*1024*1024});
+export async function analyseApiDocumentation(url,{fetcher=fetchPublicText}={}){
+  const result=await fetcher(url,{maxBytes:4*1024*1024});
   let spec;
   try{spec=JSON.parse(result.body);}catch{
     const match=result.body.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i);

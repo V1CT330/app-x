@@ -5,7 +5,8 @@ import * as DocumentPicker from"expo-document-picker";
 
 type Mode="website_url"|"github"|"source_upload"|"api_docs"|"combined";
 type SourceFile={name:string;uri:string;size?:number;mimeType?:string};
-type AuthSession={access_token:string;refresh_token?:string;expires_at?:number;user?:any};\ntype Config={id:string;buildId?:string;mode:Mode;website:string;repository:string;branch:string;apiDocs:string;sourceName:string;appName:string;packageId:string;themeColor:string;orientation:string;fullscreen:boolean;outputFormat:string;createdAt:string;status:string};
+type AuthSession={access_token:string;refresh_token?:string;expires_at?:number;user?:any};
+type Config={id:string;buildId?:string;mode:Mode;website:string;repository:string;branch:string;apiDocs:string;sourceName:string;appName:string;packageId:string;themeColor:string;orientation:string;fullscreen:boolean;outputFormat:string;createdAt:string;status:string};
 const KEY="appx.configs",SESSION_KEY="appx.auth.session",SUPABASE_URL=process.env.EXPO_PUBLIC_SUPABASE_URL||"",SUPABASE_ANON_KEY=process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY||"",API_URL=process.env.EXPO_PUBLIC_NATIVE_CONVERSION_API_URL||"",TINTS=["#9B8CFF","#35D6C0","#E2B56B","#E779A8","#E9EEF8"];
 const MODES:{id:Mode;title:string;description:string;tag:string}[]=[
 {id:"website_url",title:"Website URL",description:"Analyse a public website and reconstruct its accessible screens as native React Native components.",tag:"AI reconstruction"},

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
-import { createAppServer } from "../src/server.mjs";
+import { createAppServer } from "../src/server.mjs";\nimport { extractInspectedZip } from "../src/archive-inspector.mjs";
 
 
 
@@ -168,4 +168,42 @@ test("ZIP compression bombs are rejected from central-directory metadata", async
   const r=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret"},body:form});
   assert.equal(r.status,400);
   assert.match((await r.json()).error,/compression ratio/i);
+});
+
+test("inspected ZIP extraction writes only bounded validated files", async t => {
+  const dir=await mkdtemp(path.join(os.tmpdir(),"appx-extract-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const zip=makeZip([["project/package.json","{\"name\":\"safe\"}"],["project/src/App.tsx","export default function App() {}"]]);
+  const result=await extractInspectedZip(zip,dir);
+  assert.equal(result.files.length,2);
+  assert.equal(await readFile(path.join(dir,"project/package.json"),"utf8"),"{\"name\":\"safe\"}");
+  assert.equal(await readFile(path.join(dir,"project/src/App.tsx"),"utf8"),"export default function App() {}");
+});
+
+test("ready artifacts are delivered through expiring owner-bound download links", async t => {
+  const {url,dir}=await fixture(t);
+  const oldSecret=process.env.APPX_DOWNLOAD_SECRET,oldBase=process.env.APPX_PUBLIC_BASE_URL;
+  process.env.APPX_DOWNLOAD_SECRET="test-download-secret";
+  process.env.APPX_PUBLIC_BASE_URL="https://downloads.example.test";
+  t.after(()=>{if(oldSecret===undefined)delete process.env.APPX_DOWNLOAD_SECRET;else process.env.APPX_DOWNLOAD_SECRET=oldSecret;if(oldBase===undefined)delete process.env.APPX_PUBLIC_BASE_URL;else process.env.APPX_PUBLIC_BASE_URL=oldBase;});
+  const create=await fetch(url+"/v1/conversions",{method:"POST",headers:{authorization:"Bearer test-secret","content-type":"application/json"},body:JSON.stringify(config)});
+  const created=await create.json();
+  const artifactDir=path.join(dir,"artifacts",created.buildId);
+  await import("node:fs/promises").then(fs=>fs.mkdir(artifactDir,{recursive:true}));
+  const bytes=Buffer.from("APK test bytes");
+  await import("node:fs/promises").then(fs=>fs.writeFile(path.join(artifactDir,"app.apk"),bytes));
+  const jobsPath=path.join(dir,"jobs.json");
+  const jobs=JSON.parse(await readFile(jobsPath,"utf8"));
+  jobs[created.buildId]={...jobs[created.buildId],status:"ready",artifactPath:path.join(artifactDir,"app.apk"),artifact:{fileName:"app.apk",mimeType:"application/vnd.android.package-archive"}};
+  await import("node:fs/promises").then(fs=>fs.writeFile(jobsPath,JSON.stringify(jobs)));
+  const linkResponse=await fetch(url+"/v1/conversions/"+created.buildId+"/download-link",{headers:{authorization:"Bearer test-secret"}});
+  assert.equal(linkResponse.status,200);
+  const link=await linkResponse.json();
+  assert.equal(link.expiresInSeconds,600);
+  const signedUrl=new URL(link.url);
+  const download=await fetch(url+"/v1/conversions/"+created.buildId+"/artifact?"+signedUrl.searchParams.toString());
+  assert.equal(download.status,200);
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()),bytes);
+  const invalid=await fetch(url+"/v1/conversions/"+created.buildId+"/artifact?token=invalid");
+  assert.equal(invalid.status,401);
 });

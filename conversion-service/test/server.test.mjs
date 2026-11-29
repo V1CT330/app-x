@@ -67,7 +67,8 @@ async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "appx-test-"));
   const server = createAppServer({
     dataDir: dir, apiToken: "test-secret",
-    websiteFetcher: async url => ({url,contentType:"text/html",html:"<title>Example</title><h1>Welcome</h1><a href='/about'>About</a>"})
+    websiteFetcher: async url => ({url,contentType:"text/html",html:"<title>Example</title><h1>Welcome</h1><a href='/about'>About</a>"}),
+    robotsFetcher: async url => ({url,body:"User-agent: *"})
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = "http://127.0.0.1:" + server.address().port;

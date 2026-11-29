@@ -6,7 +6,7 @@ Node.js 22+ conversion API and asynchronous worker for App X. Generated output i
 
 1. Authenticates an App X user through Supabase Auth, or accepts a server-only bearer token for controlled administration.
 2. Accepts one of five inputs: public website, public GitHub repository, ZIP source archive, website plus OpenAPI JSON, or combined inputs.
-3. Crawls up to eight same-origin HTTPS pages. DNS answers and redirects are checked against non-public IP ranges; the selected IP is pinned for each HTTPS request. Per-page HTML is limited to 2 MB and requests time out.
+3. Reads the site's `robots.txt` policy and crawls up to eight permitted same-origin HTTPS pages. DNS answers and redirects are checked against non-public IP ranges; the selected IP is pinned for each HTTPS request. Per-page HTML is limited to 2 MB and requests time out.
 4. Ingests at most 40 supported source files from a public GitHub repository, with per-file and aggregate limits. Private repositories are not supported.
 5. Inspects ZIP metadata and extracts validated files with path, symlink, checksum, file-count and decompression limits. Uploaded project scripts are never executed.
 6. Analyses JSON OpenAPI/Swagger documents and identifies public GET operations that can safely be called without authentication or path parameters.

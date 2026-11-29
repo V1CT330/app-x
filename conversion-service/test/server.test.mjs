@@ -64,7 +64,10 @@ function makeZip(entries) {
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "appx-test-"));
-  const server = createAppServer({ dataDir: dir, apiToken: "test-secret" });
+  const server = createAppServer({
+    dataDir: dir, apiToken: "test-secret",
+    websiteFetcher: async url => ({url,contentType:"text/html",html:"<title>Example</title><h1>Welcome</h1><a href='/about'>About</a>"})
+  });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   const url = "http://127.0.0.1:" + server.address().port;
   t.after(async () => { await new Promise(resolve => server.close(resolve)); await rm(dir, { recursive: true, force: true }); });
@@ -92,7 +95,11 @@ test("valid native request is durably accepted and can be retrieved", async t =>
   assert.equal(body.engine,"react-native-native");
   const detail=await fetch(url+"/v1/conversions/"+body.buildId,{headers:{authorization:"Bearer test-secret"}});
   assert.equal(detail.status,200);
-  assert.equal((await detail.json()).status,"received");
+  const savedJob = await detail.json();
+  assert.equal(savedJob.status,"received");
+  assert.equal(savedJob.websiteAnalysis.title,"Example");
+  assert.deepEqual(savedJob.websiteAnalysis.headings,["Welcome"]);
+  assert.equal(savedJob.websiteAnalysis.links[0].label,"About");
   const saved=JSON.parse(await readFile(path.join(dir,"jobs.json"),"utf8"));
   assert.ok(saved[body.buildId]);
 });

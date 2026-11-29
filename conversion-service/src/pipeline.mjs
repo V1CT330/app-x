@@ -5,7 +5,7 @@ import { extractInspectedZip } from "./archive-inspector.mjs";
 import { ingestPublicGithubRepository, summarizeSourceFiles } from "./github-ingest.mjs";
 import { analyseApiDocumentation } from "./api-docs.mjs";
 import { createNativeScreenModel, generateNativeProject } from "./native-generator.mjs";
-import { buildNativeArtifact } from "./android-builder.mjs";
+import { buildNativeArtifact } from "./android-builder.mjs";\nimport { planNativeScreens } from "./ai-screen-planner.mjs";
 
 const serviceDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 function safeRelative(value){

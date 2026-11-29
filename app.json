@@ -1,7 +1,8 @@
 {
   "expo": {
     "name": "App X",
-    "slug": "app-x",
+    "slug": "coolguyvictor",
+    "owner": "coolguyvictors-team",
     "scheme": "appx",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,6 +12,11 @@
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#090C12"
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5199f4c8-cd96-49b2-b064-44adf5f15577"
       }
     }
   }

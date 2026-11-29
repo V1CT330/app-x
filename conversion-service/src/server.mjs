@@ -53,6 +53,20 @@ function validateConfig(c, hasArchive) {
   if (typeof c.branch !== "string" || c.branch.length > 200) return "Invalid branch name.";
   return null;
 }
+async function verifySupabaseUser(accessToken) {
+  const base = process.env.SUPABASE_URL;
+  const anon = process.env.SUPABASE_ANON_KEY;
+  if (!base || !anon) return null;
+  try {
+    const response = await fetch(new URL("/auth/v1/user", base), {
+      headers: { apikey: anon, authorization: "Bearer " + accessToken },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return typeof user.id === "string" ? { id: user.id } : null;
+  } catch { return null; }
+}
 function safeEqual(a, b) {
   const x = Buffer.from(String(a || ""));
   const y = Buffer.from(String(b || ""));
@@ -152,9 +166,14 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
   return http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "app-x-native-conversion", engine: "react-native-native" });
-      if (!apiToken) return json(res, 503, { error: "Conversion service is not configured: APPX_API_TOKEN is missing." });
       const auth = req.headers.authorization || "";
-      if (!auth.startsWith("Bearer ") || !safeEqual(auth.slice(7), apiToken)) return json(res, 401, { error: "Authentication required." });
+      if (!apiToken && (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY)) {
+        return json(res, 503, { error: "Configure Supabase user authentication or APPX_API_TOKEN before accepting requests." });
+      }
+      if (!auth.startsWith("Bearer ")) return json(res, 401, { error: "Authentication required." });
+      const bearer = auth.slice(7);
+      const principal = apiToken && safeEqual(bearer, apiToken) ? { id: "service" } : await verifySupabaseUser(bearer);
+      if (!principal) return json(res, 401, { error: "A valid signed-in user session is required." });
       if (req.method === "POST" && req.url === "/v1/conversions") {
         const id = randomUUID();
         let config, archivePath = null, archiveBytes = 0, archiveAnalysis = null, websiteAnalysis = null;
@@ -178,26 +197,23 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
           return json(res, 400, { error: problem });
         }
         if (["website_url","api_docs","combined"].includes(config.mode)) {
-          const page = await websiteFetcher(config.website);
-          websiteAnalysis = {
-            url: page.url,
-            contentType: page.contentType,
-            ...extractWebsiteSignals(page.html, page.url)
-          };
+          websiteAnalysis = await crawlPublicWebsite(config.website, { fetcher: websiteFetcher, maxPages: 8 });
+          if (!websiteAnalysis.pageCount) throw Object.assign(new Error("The website did not return any accessible pages."), { statusCode: 422 });
         }
         const job = {
-          id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
+          id, ownerId: principal.id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
           packageId: config.packageId, outputFormat: config.outputFormat, status: "received",
           createdAt: new Date().toISOString(), sourceArchive: archivePath ? "stored" : null,
           sourceBytes: archiveBytes, archiveAnalysis, websiteAnalysis, config, processing: "queued", progress: 0
         };
         await saveJob(job);
-        return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: "received" });
+        if (enablePipeline) setImmediate(() => { void runConversionPipeline({ job, dataDir, updateJob, websiteAnalysis }); });
+        return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: enablePipeline ? "queued" : "received" });
       }
       const artifactMatch = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/artifact$/i);
       if (artifactMatch) {
         const job = await getJob(artifactMatch[1]);
-        if (!job || job.status !== "ready" || !job.artifactPath) return json(res, 404, { error: "A completed artifact is not available for this job." });
+        if (!job || (principal.id !== "service" && job.ownerId !== principal.id) || job.status !== "ready" || !job.artifactPath) return json(res, 404, { error: "A completed artifact is not available for this job." });
         const expectedDir = path.resolve(dataDir, "artifacts", job.id) + path.sep;
         const artifactPath = path.resolve(job.artifactPath);
         if (!artifactPath.startsWith(expectedDir)) return json(res, 500, { error: "Stored artifact path failed validation." });
@@ -214,8 +230,8 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
       const match = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})$/i);
       if (match) {
         const job = await getJob(match[1]);
-        if (!job) return json(res, 404, { error: "Conversion job not found." });
-        const { config: _config, artifactPath: _artifactPath, ...publicJob } = job;
+        if (!job || (principal.id !== "service" && job.ownerId !== principal.id)) return json(res, 404, { error: "Conversion job not found." });
+        const { config: _config, artifactPath: _artifactPath, ownerId: _ownerId, ...publicJob } = job;
         return json(res, 200, publicJob);
       }
       return json(res, 404, { error: "Route not found." });
@@ -228,5 +244,6 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createAppServer({ enablePipeline: process.env.APPX_ENABLE_WORKER !== "false" });
   const port = Number(process.env.PORT || 8787);
-  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "\n"));
+  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "
+"));
 }

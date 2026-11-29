@@ -182,6 +182,5 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createAppServer();
   const port = Number(process.env.PORT || 8787);
-  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "
-"));
+  server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "\n"));
 }

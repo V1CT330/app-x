@@ -169,6 +169,14 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
           if (archivePath) await rm(path.dirname(archivePath), { recursive: true, force: true });
           return json(res, 400, { error: problem });
         }
+        if (["website_url","api_docs","combined"].includes(config.mode)) {
+          const page = await websiteFetcher(config.website);
+          websiteAnalysis = {
+            url: page.url,
+            contentType: page.contentType,
+            ...extractWebsiteSignals(page.html, page.url)
+          };
+        }
         const job = {
           id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
           packageId: config.packageId, outputFormat: config.outputFormat, status: "received",

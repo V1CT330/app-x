@@ -1,89 +1,56 @@
-# Ape X Build Runner
+# App X — Native App Studio
 
-Ape X converts a website into Android and iOS WebView apps through GitHub Actions. Android builds produce APK/AAB artifacts; iOS builds produce an IPA plus the generated Xcode project.
+App X converts accessible website and source-project information into Android applications built with Expo and React Native. Generated output uses native React Native components and navigation; the conversion engine does not use a WebView wrapper.
 
-## Current scope
+## Conversion modes
 
-- Android only.
-- WebView-based app with no artificial browser title bar.
-- HTTPS website entry URL.
-- Website host allowlist; the start URL host is used when no allowlist is supplied.
-- Configurable application ID, app name, version, theme color, orientation, fullscreen mode, external-link handling, and back-button behavior.
-- APK or AAB output.
-- Production signing via GitHub Actions repository secrets.
-- Generator smoke tests and a generated-app compile check run on pushes and pull requests.
+- **Website URL:** bounded crawl of robots.txt-permitted public HTTPS pages.
+- **GitHub:** source analysis from a public repository and branch.
+- **Source upload:** bounded ZIP inspection and safe extraction.
+- **Website + API docs:** website analysis plus OpenAPI/Swagger JSON discovery.
+- **Combined:** website, GitHub or ZIP source, and optional API documentation.
 
-## Trigger a build
+## Repository layout
 
-Open **Actions → Ape X Android Build → Run workflow** and provide:
+- `App.tsx` — native App X client, account sign-in, conversion setup, build history and artifact download.
+- `conversion-service/` — Node.js API, source analyzers, native project generator, asynchronous queue, Docker Android builder and artifact delivery.
+- `native-android/` — client/API contract and Android-specific documentation.
+- `.github/workflows/native-android.yml` — builds the App X client APK.
+- `.github/workflows/native-conversion-service.yml` — tests service modules and conversion pipeline.
 
-1. `spec`: a JSON object matching the structure below.
-2. `build_id`: a unique identifier containing only letters, digits, `.`, `_`, or `-` (maximum 80 characters).
+## Local development
 
-Example build spec:
+Client:
 
-```json
-{
-  "application": {
-    "name": "My Website",
-    "iconUrl": "https://example.com/favicon.png",
-    "applicationId": "mw.example.mywebsite",
-    "versionName": "1.0.0",
-    "versionCode": 1,
-    "minSdk": 24,
-    "targetSdk": 35
-  },
-  "webview": {
-    "startUrl": "https://example.com",
-    "allowedHosts": ["example.com"],
-    "externalLinks": "browser",
-    "backButton": "history",
-    "userAgentSuffix": "ApeX/1.0"
-  },
-  "appearance": {
-    "themeColor": "#0F172A",
-    "orientation": "portrait",
-    "fullscreen": false
-  },
-  "artifact": "apk"
-}
+```sh
+npm ci
+npx expo start
 ```
 
-Use `"artifact": "aab"` when an Android App Bundle is required. The start URL must use HTTPS. Set `allowedHosts` to the site and any trusted subdomains needed for login or navigation. Avoid allowing unrelated hosts.
+Conversion service:
 
-## Production signing
+```sh
+cd conversion-service
+npm ci
+npm test
+```
 
-Configure these GitHub Actions repository secrets:
+## Production prerequisites
 
-- `APEX_KEYSTORE_B64`: base64-encoded production keystore.
-- `APEX_KEYSTORE_PASSWORD`: keystore password.
-- `APEX_KEY_ALIAS`: signing key alias.
-- `APEX_KEY_PASSWORD`: signing key password.
+The conversion service is not deployed yet. Production requires:
 
-The workflow validates the configured keystore and verifies the signature on the output artifact. If production secrets are absent, it creates a temporary development key and clearly marks the artifact as development-only. **A temporary-key build cannot update an existing production app and must not be released as a customer build.**
+- A dedicated Linux Docker host with persistent storage and Docker Engine access.
+- A Supabase project for user sign-in and owner-scoped conversion jobs.
+- A public HTTPS service URL and a long random download-link signing secret.
+- Optional OpenAI-compatible provider credentials for AI screen planning.
+- Optional Android release keystore credentials for signed AAB output.
 
-## Output and limitations
+The native client must be built with `EXPO_PUBLIC_NATIVE_CONVERSION_API_URL`, `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Configure these as build-time variables; do not put server tokens, AI keys or signing keys in the APK.
 
-Successful runs upload the APK or AAB as a GitHub Actions artifact for seven days. This runner alone does not implement customer accounts, payment collection/verification, per-customer build ownership, website-side status polling, or authenticated customer download links. Those features must be implemented in the Ape X web application/backend, with payment verified server-side before a customer's build becomes downloadable.
+See [native Android documentation](native-android/README.md), [API contract](native-android/CONVERSION_API.md) and [conversion-service deployment guide](conversion-service/README.md).
 
-The build attempts to use the site's favicon as the launcher icon. You can optionally set `application.iconUrl` to a public HTTPS image hosted on the start URL's host or another configured allowed host. The icon downloader rejects non-HTTPS, disallowed, private, and internal hosts; if no usable icon is available, the generic fallback icon is retained.
+## Conversion limitations
 
+App X is a bounded native reconstruction engine, not a pixel-perfect website compiler. Authenticated pages, client-only states, proprietary JavaScript behavior and undocumented APIs may not be reproducible. GitHub and ZIP ingestion currently extracts framework, route and UI-label signals rather than translating arbitrary components line-for-line. OpenAPI YAML and authenticated API operations are not currently executed. AI planning is optional and uses server-side credentials; deterministic screen planning is used otherwise.
 
-## iOS builds
-
-Open **Actions → Ape X iOS Build → Run workflow** and provide the same JSON `spec` object and a unique `build_id` used by the Android workflow. The iOS generator uses `ios.bundleId` when provided, otherwise `application.applicationId`. The website `webview.startUrl` must use HTTPS.
-
-### Optional App Store Connect signing
-
-To produce a signed IPA, configure all four repository secrets:
-
-- `APPLE_CERT_P12`: base64-encoded Apple Distribution .p12 certificate.
-- `APPLE_CERT_PASSWORD`: password for the .p12 file.
-- `APPLE_PROVISIONING_PROFILE_B64`: base64-encoded App Store provisioning profile for the exact bundle ID.
-- `APPLE_TEAM_ID`: Apple Developer Team ID.
-
-Set all four secrets or leave all four empty. Partial configuration fails intentionally. The workflow checks that the profile's application identifier matches the configured team and bundle ID, imports signing assets into a temporary keychain, exports and validates the IPA, and cleans up temporary signing assets. The signed export is configured for App Store Connect distribution; the certificate and provisioning profile must be valid for that distribution method.
-
-If all signing secrets are absent, the workflow builds an **unsigned development IPA** and includes the Xcode project ZIP. An unsigned IPA is not installable like a signed app and must not be presented as a release-ready customer build. All uploaded build artifacts expire after seven days.
-
-CI runs iOS generator regression tests on every push and pull request. The macOS iOS build itself is triggered manually from GitHub Actions.
+APK output is debug-signed for sideloading/testing. AAB output requires server-side release signing. Final end-to-end acceptance testing and production deployment remain outstanding.

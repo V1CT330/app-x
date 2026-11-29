@@ -63,6 +63,20 @@ docker run -d --name appx-native-service --restart unless-stopped \
   appx-native-service
 ```
 
+A Compose template is provided in `compose.yaml` with placeholders in `.env.example`:
+
+```sh
+cd conversion-service
+cp .env.example .env
+# Edit .env with the real Supabase project, public service URL and long random download secret.
+sudo mkdir -p /srv/appx-data
+sudo chown -R 1000:1000 /srv/appx-data
+sed -i "s/^DOCKER_GID=.*/DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)/" .env
+docker compose up -d --build
+```
+
+The Compose port binds to localhost; terminate HTTPS at a reverse proxy and forward to port 8787. The host data directory is mounted at the identical absolute path inside the service container and is then bind-mounted into builder containers.
+
 The Docker socket grants powerful control over the host Docker daemon. Use a dedicated conversion host, restrict access to the service, and do not share this socket with unrelated workloads. The Android builder is created on demand from `builder/Dockerfile`; its first build downloads the Android SDK and Gradle and can consume several gigabytes.
 
 ### Optional server-side features

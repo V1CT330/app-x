@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fetchPublicText } from "./safe-fetch.mjs";
 
-const MAX_FILES=120, MAX_FILE_BYTES=512*1024, MAX_TOTAL_BYTES=8*1024*1024;
+const MAX_FILES=40, MAX_FILE_BYTES=512*1024, MAX_TOTAL_BYTES=8*1024*1024;
 const ALLOWED=/\.(tsx?|jsx?|json|css|scss|md|html|ya?ml|svg)$/i;
 const SKIP=/(^|\/)(node_modules|\.git|dist|build|android|ios|\.expo|\.next|coverage|vendor)(\/|$)/i;
 function safeRepoUrl(value){
@@ -18,7 +18,7 @@ export async function ingestPublicGithubRepository(repository,branch="main"){
   const meta=await fetchPublicText(api,{maxBytes:256*1024});
   const info=JSON.parse(meta.body);
   if(info.private||info.disabled)throw new Error("Repository must be public and enabled.");
-  const branchPath=branch.split("/").map(encodeURIComponent).join("/");
+  const branchPath=encodeURIComponent(branch);
   const branchResult=await fetchPublicText(api+"/branches/"+branchPath,{maxBytes:256*1024});
   const branchInfo=JSON.parse(branchResult.body);
   const treeSha=branchInfo.commit?.commit?.tree?.sha;
@@ -26,7 +26,7 @@ export async function ingestPublicGithubRepository(repository,branch="main"){
   const treeResult=await fetchPublicText(api+"/git/trees/"+encodeURIComponent(treeSha)+"?recursive=1",{maxBytes:4*1024*1024});
   const tree=JSON.parse(treeResult.body);
   if(tree.truncated)throw new Error("Repository is too large for safe source analysis; reduce it or upload a focused ZIP.");
-  const candidates=(tree.tree||[]).filter(item=>item.type==="blob"&&ALLOWED.test(item.path)&&!SKIP.test(item.path)&&item.size<=MAX_FILE_BYTES)
+  const candidates=(tree.tree||[]).filter(item=>item.type==="blob"&&["100644","100755"].includes(item.mode)&&ALLOWED.test(item.path)&&!SKIP.test(item.path)&&item.size<=MAX_FILE_BYTES)
     .sort((a,b)=>priority(a.path)-priority(b.path)||a.path.localeCompare(b.path)).slice(0,MAX_FILES);
   let total=0;const files=[];
   for(const item of candidates){

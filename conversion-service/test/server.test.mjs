@@ -1,4 +1,5 @@
-import test from "node:test";\nimport http from "node:http";
+import test from "node:test";
+import http from "node:http";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";

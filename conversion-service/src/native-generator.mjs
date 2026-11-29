@@ -6,7 +6,7 @@ function slug(value){return clean(value,60).toLowerCase().replace(/[^a-z0-9]+/g,
 export function createNativeScreenModel({config,websiteAnalysis=null,repositoryAnalysis=null,apiAnalysis=null}){
   const title=clean(config.appName,50)||clean(websiteAnalysis?.title,50)||"Converted App";
   const links=(websiteAnalysis?.links||[]).slice(0,12).map((link,index)=>({id:"page-"+index,title:clean(link.label,60)||"Page "+(index+1),url:link.url,slug:slug(link.label||"page-"+index)}));
-  const headings=(websiteAnalysis?.headings||[]).slice(0,16).map((heading,index)=>({id:"section-"+index,title:clean(heading,100)}));
+  const headings=(websiteAnalysis?.headings?.length?websiteAnalysis.headings:(repositoryAnalysis?.uiLabels||[])).slice(0,16).map((heading,index)=>({id:"section-"+index,title:clean(heading,100)}));
   const operations=(apiAnalysis?.operations||[]).slice(0,20).map((op,index)=>({id:"api-"+index,title:clean(op.summary||op.operationId||op.path,100),method:op.method,path:op.path}));
   return {
     schemaVersion:1,engine:"react-native-native",app:{name:title,packageId:config.packageId,themeColor:config.themeColor,orientation:config.orientation,fullscreen:config.fullscreen},
@@ -51,6 +51,18 @@ const styles=StyleSheet.create({safe:{flex:1,backgroundColor:"#F5F7FB"},header:{
   await writeFile(path.join(destination,"index.js"),'import { registerRootComponent } from "expo";\nimport App from "./App";\nregisterRootComponent(App);\n');
   await writeFile(path.join(destination,"App.js"),appSource);
   await writeFile(path.join(destination,"conversion-model.json"),JSON.stringify(model,null,2));
+  await writeFile(path.join(destination,"release-signing.gradle"),`android {
+    signingConfigs {
+      release {
+        storeFile file(System.getenv("APPX_KEYSTORE"))
+        storePassword System.getenv("APPX_STORE_PASSWORD")
+        keyAlias System.getenv("APPX_KEY_ALIAS")
+        keyPassword System.getenv("APPX_KEY_PASSWORD")
+      }
+    }
+    buildTypes { release { signingConfig signingConfigs.release } }
+  }
+`);
   await writeFile(path.join(destination,"README.md"),"# "+model.app.name+"\n\nGenerated as a native React Native project by App X. This project does not use a WebView.\n");
   return {files:["package.json","app.json","index.js","App.js","conversion-model.json","README.md"],framework:"expo-react-native"};
 }

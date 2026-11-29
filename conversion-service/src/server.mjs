@@ -163,7 +163,24 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     await saveJob(next);
     return next;
   }
-  return http.createServer(async (req, res) => {
+  const pending = [];
+  let workerRunning = false;
+  async function pumpQueue() {
+    if (!enablePipeline || workerRunning || pending.length === 0) return;
+    workerRunning = true;
+    const job = pending.shift();
+    try { await runConversionPipeline({ job, dataDir, updateJob, websiteAnalysis: job.websiteAnalysis }); }
+    finally { workerRunning = false; void pumpQueue(); }
+  }
+  function enqueueJob(job) { if (!pending.some(item => item.id === job.id)) { pending.push(job); void pumpQueue(); } }
+  async function resumePendingJobs() {
+    if (!enablePipeline) return;
+    try {
+      const jobs = JSON.parse(await readFile(path.join(dataDir, "jobs.json"), "utf8"));
+      for (const job of Object.values(jobs)) if (["queued", "analysing", "generating", "building"].includes(job.status)) enqueueJob(job);
+    } catch {}
+  }
+  const server = http.createServer(async (req, res) => {
     try {
       if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "app-x-native-conversion", engine: "react-native-native" });
       const auth = req.headers.authorization || "";
@@ -202,12 +219,12 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
         }
         const job = {
           id, ownerId: principal.id, engine: "react-native-native", mode: config.mode, appName: config.appName.trim(),
-          packageId: config.packageId, outputFormat: config.outputFormat, status: "received",
+          packageId: config.packageId, outputFormat: config.outputFormat, status: enablePipeline ? "queued" : "received",
           createdAt: new Date().toISOString(), sourceArchive: archivePath ? "stored" : null,
           sourceBytes: archiveBytes, archiveAnalysis, websiteAnalysis, config, processing: "queued", progress: 0
         };
         await saveJob(job);
-        if (enablePipeline) setImmediate(() => { void runConversionPipeline({ job, dataDir, updateJob, websiteAnalysis }); });
+        if (enablePipeline) enqueueJob(job);
         return json(res, 202, { accepted: true, engine: "react-native-native", buildId: id, status: enablePipeline ? "queued" : "received" });
       }
       const artifactMatch = req.method === "GET" && req.url.match(/^\/v1\/conversions\/([0-9a-f-]{36})\/artifact$/i);
@@ -240,6 +257,8 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
       else res.destroy();
     }
   });
+  server.resumePendingJobs = resumePendingJobs;
+  return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createAppServer({ enablePipeline: process.env.APPX_ENABLE_WORKER !== "false" });

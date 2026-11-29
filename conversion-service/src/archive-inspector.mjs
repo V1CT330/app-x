@@ -6,12 +6,12 @@ const LIMITS = Object.freeze({
   entryBytes: 100 * 1024 * 1024,
   totalBytes: 500 * 1024 * 1024,
   compressionRatio: 100,
+  metadataBytes: 2 * 1024 * 1024,
 });
 
 function fail(message) {
   throw Object.assign(new Error(message), { statusCode: 400 });
 }
-
 function u16(buffer, offset) {
   if (offset < 0 || offset + 2 > buffer.length) fail("ZIP archive is truncated.");
   return buffer.readUInt16LE(offset);
@@ -34,36 +34,28 @@ function crc32(buffer) {
   for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
+function safeName(raw) {
+  if (!raw || raw.includes("\\") || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) {
+    fail("ZIP contains an unsafe file path.");
+  }
+  if (raw.split("/").some(part => part === ".." || part === ".")) fail("ZIP contains a path traversal entry.");
+  const normalized = path.posix.normalize(raw);
+  if (normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) fail("ZIP contains a path traversal entry.");
+  return normalized;
+}
 function readEntry(buffer, entry) {
-  if (entry.uncompressed > 2 * 1024 * 1024) return null;
+  if (entry.uncompressed > LIMITS.metadataBytes) return null;
   const compressed = buffer.subarray(entry.dataStart, entry.dataEnd);
   let content;
   try {
-    content = entry.method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, { maxOutputLength: 2 * 1024 * 1024 });
+    content = entry.method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, { maxOutputLength: LIMITS.metadataBytes });
   } catch {
     fail("A project metadata file could not be safely decompressed.");
   }
   if (content.length !== entry.uncompressed || crc32(content) !== entry.crc) fail("A ZIP entry failed its size or checksum validation.");
   return content;
 }
-function safeName(raw) {
-  if (!raw || raw.includes("\\") || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) {
-    fail("ZIP contains an unsafe file path.");
-  }
-  const segments = raw.split("/");
-  if (segments.some(part => part === ".." || part === ".")) fail("ZIP contains a path traversal entry.");
-  const normalized = path.posix.normalize(raw);
-  if (normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
-    fail("ZIP contains a path traversal entry.");
-  }
-  return normalized;
-}
 
-/**
- * Inspect ZIP metadata without extracting or executing its contents.
- * ZIP64, encrypted entries, symlinks, unsupported compression, and suspicious
- * paths are rejected deliberately; the build worker can add these safely later.
- */
 export function inspectZipBuffer(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 22) fail("Source archive is not a valid ZIP file.");
   const min = Math.max(0, buffer.length - 65_557);
@@ -91,16 +83,19 @@ export function inspectZipBuffer(buffer) {
   const names = new Set();
   const files = [];
   const candidates = [];
+  const inspectable = [];
+
   for (let index = 0; index < totalEntries; index++) {
     if (u32(buffer, cursor) !== 0x02014b50) fail("ZIP central directory is malformed.");
     const flags = u16(buffer, cursor + 8);
     const method = u16(buffer, cursor + 10);
+    const crc = u32(buffer, cursor + 16);
     const compressed = u32(buffer, cursor + 20);
     const uncompressed = u32(buffer, cursor + 24);
     const nameLength = u16(buffer, cursor + 28);
     const extraLength = u16(buffer, cursor + 30);
     const entryCommentLength = u16(buffer, cursor + 32);
-    const crc = u32(buffer, cursor + 16);\n    const externalAttributes = u32(buffer, cursor + 38);
+    const externalAttributes = u32(buffer, cursor + 38);
     const localOffset = u32(buffer, cursor + 42);
     const end = cursor + 46 + nameLength + extraLength + entryCommentLength;
     if (end > centralOffset + centralSize) fail("ZIP central directory entry is truncated.");
@@ -124,26 +119,60 @@ export function inspectZipBuffer(buffer) {
     const directory = name.endsWith("/");
     if (names.has(normalized)) fail("ZIP contains duplicate file paths.");
     names.add(normalized);
-
     const unixMode = externalAttributes >>> 16;
-    if (((unixMode & 0xf000) === 0xa000)) fail("ZIP symbolic links are not accepted.");
+    if ((unixMode & 0xf000) === 0xa000) fail("ZIP symbolic links are not accepted.");
+
     if (u32(buffer, localOffset) !== 0x04034b50) fail("ZIP local file header is malformed.");
+    const localFlags = u16(buffer, localOffset + 6);
+    const localMethod = u16(buffer, localOffset + 8);
     const localNameLength = u16(buffer, localOffset + 26);
     const localExtraLength = u16(buffer, localOffset + 28);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataStart + compressed;
+    if (localFlags !== flags || localMethod !== method) fail("ZIP local and central headers do not match.");
     if (dataStart > centralOffset || dataEnd > centralOffset) fail("ZIP entry data overlaps the central directory.");
     const localName = buffer.subarray(localOffset + 30, localOffset + 30 + localNameLength);
     if (!localName.equals(buffer.subarray(cursor + 46, cursor + 46 + nameLength))) fail("ZIP local and central filenames do not match.");
 
     if (!directory) {
       files.push({ path: normalized, compressedBytes: compressed, uncompressedBytes: uncompressed, method });
-      if (["package.json", "app.json", "app.config.js", "app.config.ts", "index.js", "index.ts", "src/App.tsx"].includes(normalized)) candidates.push(normalized);
+      const baseName = path.posix.basename(normalized);
+      if (["package.json", "app.json", "app.config.js", "app.config.ts", "index.js", "index.ts", "App.tsx", "App.jsx", "App.js"].includes(baseName)) {
+        candidates.push(normalized);
+        inspectable.push({ path: normalized, dataStart, dataEnd, uncompressed, method, crc });
+      }
     }
     cursor = end;
   }
+
   if (cursor !== centralOffset + centralSize) fail("ZIP central directory size does not match its entries.");
   if (files.length === 0) fail("ZIP archive contains no files.");
+
+  const packageEntry = inspectable.find(entry => path.posix.basename(entry.path) === "package.json");
+  const appJsonEntry = inspectable.find(entry => path.posix.basename(entry.path) === "app.json");
+  let packageJson = null;
+  let appJson = null;
+  if (packageEntry) {
+    try { packageJson = JSON.parse(readEntry(buffer, packageEntry)?.toString("utf8") || "null"); }
+    catch { fail("package.json is not valid JSON."); }
+  }
+  if (appJsonEntry) {
+    try { appJson = JSON.parse(readEntry(buffer, appJsonEntry)?.toString("utf8") || "null"); }
+    catch { fail("app.json is not valid JSON."); }
+  }
+
+  const dependencies = { ...(packageJson?.dependencies || {}), ...(packageJson?.devDependencies || {}) };
+  const dependencyNames = Object.keys(dependencies).filter(name =>
+    name === "expo" || name === "react-native" || name === "react" || name.startsWith("@react-navigation/") ||
+    name === "next" || name === "vite" || name.startsWith("@capacitor/") || name.startsWith("@ionic/")
+  ).sort();
+  let framework = "unknown";
+  if (dependencies.expo) framework = "Expo / React Native";
+  else if (dependencies["react-native"]) framework = "React Native";
+  else if (dependencies["@capacitor/core"] || dependencies["@ionic/react"]) framework = "Web app / Capacitor or Ionic";
+  else if (dependencies.next || dependencies.vite) framework = "Web app source";
+  const appConfig = appJson?.expo || appJson || null;
+
   return {
     valid: true,
     entryCount: totalEntries,
@@ -151,6 +180,14 @@ export function inspectZipBuffer(buffer) {
     totalUncompressedBytes: totalUncompressed,
     files: files.slice(0, 200),
     candidateProjectFiles: [...new Set(candidates)],
+    projectProfile: {
+      framework,
+      packageName: typeof packageJson?.name === "string" ? packageJson.name : null,
+      appName: typeof appConfig?.name === "string" ? appConfig.name : null,
+      entrypoint: typeof packageJson?.main === "string" ? packageJson.main : null,
+      dependencies: dependencyNames,
+      expoConfigFound: Boolean(appConfig && (appConfig.slug || appConfig.name || appConfig.android))
+    },
     limits: { maxEntries: LIMITS.entries, maxEntryBytes: LIMITS.entryBytes, maxTotalBytes: LIMITS.totalBytes, maxCompressionRatio: LIMITS.compressionRatio }
   };
 }

@@ -1,3 +1,4 @@
+# CI verifies the isolated Android SDK and Gradle builder image.
 FROM node:22-bookworm-slim
 ENV ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/gradle/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless wget unzip git ca-certificates python3 make g++ && rm -rf /var/lib/apt/lists/*

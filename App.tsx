@@ -9,7 +9,7 @@ type AuthSession={access_token:string;refresh_token?:string;expires_at?:number;u
 type Config={id:string;buildId?:string;mode:Mode;website:string;repository:string;branch:string;apiDocs:string;sourceName:string;appName:string;packageId:string;themeColor:string;orientation:string;fullscreen:boolean;outputFormat:string;createdAt:string;status:string};
 const KEY="appx.configs",SESSION_KEY="appx.auth.session",SUPABASE_URL=process.env.EXPO_PUBLIC_SUPABASE_URL||"",SUPABASE_ANON_KEY=process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY||"",API_URL=process.env.EXPO_PUBLIC_NATIVE_CONVERSION_API_URL||"",TINTS=["#9B8CFF","#35D6C0","#E2B56B","#E779A8","#E9EEF8"];
 const MODES:{id:Mode;title:string;description:string;tag:string}[]=[
-{id:"website_url",title:"Website URL",description:"Analyse a public website and reconstruct its accessible screens as native React Native components.",tag:"AI reconstruction"},
+{id:"website_url",title:"Website URL",description:"Analyse a public website and reconstruct its accessible screens as native React Native components.",tag:"AI-assisted planning"},
 {id:"github",title:"GitHub repository",description:"Inspect source code, assets, routes and project structure from a repository and selected branch.",tag:"Source analysis"},
 {id:"source_upload",title:"Source-code upload",description:"Upload a ZIP archive containing the website source code.",tag:"ZIP archive"},
 {id:"api_docs",title:"Website + API documentation",description:"Use a website and its API documentation to rebuild screens and connect supported backend operations.",tag:"Backend-aware"},

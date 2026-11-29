@@ -1,4 +1,4 @@
-import http from "node:http";
+import http from "node:http";\nimport { isIP } from "node:net";\nimport { pathToFileURL } from "node:url";
 import path from "node:path";
 import os from "node:os";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -177,7 +177,7 @@ export function createAppServer({ dataDir = process.env.APPX_DATA_DIR || path.jo
     }
   });
 }
-if (import.meta.url === new URL(process.argv[1] || "", "file:").href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const server = createAppServer();
   const port = Number(process.env.PORT || 8787);
   server.listen(port, "0.0.0.0", () => process.stdout.write("App X native conversion intake listening on " + port + "\n"));

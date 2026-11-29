@@ -47,7 +47,7 @@ test("website crawler obeys robots.txt allow and disallow rules", async () => {
     return {url,contentType:"text/html",html:"<title>Site</title><h1>Home</h1><a href='/private'>Private</a><a href='/public'>Public</a>"};
   };
   const result=await (await import("../src/safe-website.mjs")).crawlPublicWebsite("https://example.com/",{
-    fetcher,maxPages:8,robotsContent:"User-agent: *\\nDisallow: /private\\nAllow: /public"
+    fetcher,maxPages:8,robotsContent:"User-agent: *\nDisallow: /private\nAllow: /public"
   });
   assert.equal(result.pageCount,2);
   assert.equal(visited.some(url=>url.endsWith("/private")),false);
@@ -57,6 +57,6 @@ test("website crawler obeys robots.txt allow and disallow rules", async () => {
 test("website crawler refuses a disallowed root path", async () => {
   await assert.rejects((await import("../src/safe-website.mjs")).crawlPublicWebsite("https://example.com/private",{
     fetcher:async url=>({url,contentType:"text/html",html:"<title>Blocked</title>"}),
-    robotsContent:"User-agent: *\\nDisallow: /"
+    robotsContent:"User-agent: *\nDisallow: /"
   }),/No accessible page/i);
 });

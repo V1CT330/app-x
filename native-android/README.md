@@ -22,12 +22,13 @@ All five modes use one native conversion request contract. See [CONVERSION_API.m
 - Android package ID, theme, orientation, fullscreen and APK/AAB settings.
 - Request submission is gated behind `EXPO_PUBLIC_NATIVE_CONVERSION_API_URL`.
 - The client requires the server to confirm `engine: "react-native-native"` and `accepted: true` before it records a native build as queued.
+- A separate Node.js intake service validates requests, stores ZIP uploads and exposes job lookup. Its jobs remain `received`; it does not yet generate apps or APKs.
 
-## Important: conversion backend is not implemented yet
+## Important: conversion engine and mobile authentication are not finished
 
 The old `EXPO_PUBLIC_BUILD_API_URL` endpoint is intentionally not used. The existing legacy endpoint dispatches to the old WebView generator in `V1CT330/ape-x-builds`; it must never be connected to this native client.
 
-The new endpoint described in `CONVERSION_API.md` must be implemented and deployed before conversion requests can be submitted. Do not point the native conversion variable at the legacy `/api/build` route.
+The new Node.js service in `conversion-service/` is an intake foundation only. It has not been deployed, has no job worker or AI/native generator, and requires bearer authentication. App X does not yet have user authentication or short-lived token issuance connected to this service. Do not embed a shared service token in the APK and do not point the native conversion variable at the legacy `/api/build` route.
 
 ## Build the client
 

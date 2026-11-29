@@ -48,7 +48,8 @@ function validateConfig(c, hasArchive) {
   }
   if (c.mode === "source_upload" && !hasArchive) return "A source ZIP archive is required.";
   if (c.mode === "api_docs" && !publicHttpsUrl(c.apiDocs)) return "A public HTTPS API documentation URL is required.";
-  if (c.mode === "combined" && c.repository && !/^https:\/\/(www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(c.repository)) return "Combined mode repository URL must be a valid GitHub repository.";\n  if (c.mode === "combined" && c.apiDocs && !publicHttpsUrl(c.apiDocs)) return "API documentation URL must use public HTTPS.";
+  if (c.mode === "combined" && c.repository && !/^https:\/\/(www\.)?github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(c.repository)) return "Combined mode repository URL must be a valid GitHub repository.";
+  if (c.mode === "combined" && c.apiDocs && !publicHttpsUrl(c.apiDocs)) return "API documentation URL must use public HTTPS.";
   if (c.mode === "combined" && !hasArchive && !c.repository) return "Combined mode requires a repository or source ZIP.";
   if (typeof c.branch !== "string" || c.branch.length > 200) return "Invalid branch name.";
   return null;
